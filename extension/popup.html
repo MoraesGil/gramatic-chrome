@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
+  <title>Gramatic</title>
+  <link rel="stylesheet" href="popup.css">
+  <script defer src="engine.js"></script>
+  <script defer src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <img src="icons/icon128.png" width="34" height="34" alt="">
+    <h1>Gramatic</h1>
+    <span class="privacy">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>
+      Local only
+    </span>
+  </header>
+
+  <section class="web">
+    <label>
+      Check text on websites
+      <input type="checkbox" role="switch" id="enabled" aria-describedby="shortcut" disabled>
+    </label>
+    <p id="shortcut">Open suggestions in a text field with <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>G</kbd></p>
+    <p id="storage-error" role="alert" hidden></p>
+  </section>
+
+  <main>
+    <div class="bar">
+      <h2><label for="text">Quick check</label></h2>
+      <button id="undo" hidden>Undo</button>
+      <button id="example" hidden>Try example</button>
+      <button id="clear">Clear</button>
+      <button id="copy">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></svg>
+        <span>Copy</span>
+      </button>
+    </div>
+    <textarea id="text" aria-describedby="hint" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="Type or paste English text…">This PR fix teh issue in the login flow.</textarea>
+    <p id="hint">Your text clears when you close this popup.</p>
+    <p id="copy-status" role="status"></p>
+    <div class="bar">
+      <h2 id="result" role="status"></h2>
+      <button id="apply-all" hidden>Apply all</button>
+    </div>
+    <ul id="suggestions" aria-labelledby="result"></ul>
+  </main>
+
+  <template id="suggestion">
+    <li>
+      <button>
+        <span class="change">
+          <del></del>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+          <ins></ins>
+        </span>
+        <span class="action">Apply</span>
+        <span class="message"></span>
+      </button>
+    </li>
+  </template>
+</body>
+</html>

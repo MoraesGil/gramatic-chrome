@@ -1,0 +1,11 @@
+{
+  "name": "gramatic-chrome",
+  "version": "0.1.0-beta.1",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/*.test.cjs",
+    "test:browser": "node --test test/browser.cjs",
+    "build": "node scripts/package.cjs"
+  },
+  "devDependencies": { "playwright": "1.66.0" }
+}
