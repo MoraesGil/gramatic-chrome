@@ -9,7 +9,7 @@
 
 1. Download [the source ZIP](https://github.com/moraesgil/gramatic-chrome/archive/refs/heads/main.zip) and extract it to a permanent folder, or clone this repository.
 2. Open `chrome://extensions`, enable **Developer mode** and click **Load unpacked**.
-3. Select the **extension** folder containing `manifest.json`. Keep it in place.
+3. Select the **extension** folder containing `manifest.json`. Keep it in place. Leave **Developer mode** on while using the beta. Chrome can disable unpacked extensions when this setting is off.
 4. Reload any tabs that were already open. Pin Gramatic from the Extensions menu for quick access.
 
 For updates, replace the files in the same location, click **Reload** on the Gramatic card and refresh your tabs.
