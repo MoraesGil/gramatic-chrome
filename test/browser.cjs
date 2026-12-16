@@ -30,12 +30,39 @@ const fixture = `<!doctype html>
     });
   </script></html>`;
 
+// Chromium derives the unpacked extension ID from the absolute path.
+const popupHash = require('node:crypto').createHash('sha256')
+  .update(require('node:fs').realpathSync(extension)).digest('hex').slice(0, 32);
+const popupId = popupHash.replace(/./g, n => String.fromCharCode(97 + parseInt(n, 16)));
+
+async function openPopup() {
+  const popup = await context.newPage();
+  popup.setDefaultTimeout(15000);
+  popup.setDefaultNavigationTimeout(Number(process.env.CHROMIUM_STARTUP_MS) || 45000);
+  await popup.goto('chrome-extension://' + popupId + '/popup.html');
+  return popup;
+}
+
+async function expectWelcome(popup) {
+  await popup.locator('#welcome').waitFor();
+  assert.equal(await popup.locator('#text').isVisible(), false);
+  assert.deepEqual(await popup.evaluate(() => chrome.storage.local.get(null)), {});
+}
+
+async function expectChoice(popup, enabled) {
+  await popup.locator('#text').waitFor();
+  assert.equal(await popup.locator('#welcome').isVisible(), false);
+  await popup.waitForFunction(async value => (await chrome.storage.local.get('enabled')).enabled === value, enabled);
+  assert.equal(await popup.locator('#enabled').isChecked(), enabled);
+  assert.deepEqual(await popup.evaluate(() => chrome.storage.local.get(null)), { enabled });
+}
+
 let context, page, review, apply;
 before(async () => {
   // An empty userDataDir gives Playwright a disposable profile.
   context = await chromium.launchPersistentContext('', {
     channel: 'chromium',
-    timeout: 240000,
+    timeout: Number(process.env.CHROMIUM_STARTUP_MS) || 240000,
     executablePath: process.env.CHROMIUM_PATH,
     headless: true,
     args: [
@@ -46,6 +73,12 @@ before(async () => {
       '--host-resolver-rules=MAP * ~NOTFOUND',
     ],
   });
+  // Start the existing website tests with explicit consent, including filtered runs.
+  const popup = await openPopup();
+  await expectWelcome(popup);
+  await popup.locator('#allow-web').click();
+  await expectChoice(popup, true);
+  await popup.close();
 });
 after(async () => context?.close());
 
@@ -158,13 +191,8 @@ test('open by keyboard, dismiss, reopen and accept', async () => {
 });
 
 test('real popup, batch correction, undo and synchronized pause without saving text', async () => {
-  const popup = await context.newPage();
+  const popup = await openPopup();
   try {
-    // Chromium derives the unpacked extension ID from the absolute path.
-    const pathHash = require('node:crypto').createHash('sha256')
-      .update(require('node:fs').realpathSync(extension)).digest('hex').slice(0, 32);
-    const id = pathHash.replace(/./g, n => String.fromCharCode(97 + parseInt(n, 16)));
-    await popup.goto('chrome-extension://' + id + '/popup.html');
     await popup.locator('#apply-all').click({ timeout: 5000 });
     assert.equal(await popup.locator('#text').inputValue(), 'This PR fixes the issue in the login flow.');
     await popup.locator('#undo').click();
@@ -400,13 +428,8 @@ const issueDraft = 'This PR fixes the isue in the login flow.';
 const issueFixed = 'This PR fixes the issue in the login flow.';
 
 async function openQuickCheck(t, value = issueDraft) {
-  const hash = require('node:crypto').createHash('sha256')
-    .update(require('node:fs').realpathSync(extension)).digest('hex').slice(0, 32);
-  const id = hash.replace(/./g, n => String.fromCharCode(97 + parseInt(n, 16)));
-  const popup = await context.newPage();
+  const popup = await openPopup();
   t.after(() => popup.close());
-  popup.setDefaultTimeout(15000);
-  await popup.goto('chrome-extension://' + id + '/popup.html');
   const field = popup.locator('#text');
   const quick = popup.locator('#quick-fix');
   await field.fill(value);
@@ -479,6 +502,10 @@ test('the website content script also offers issue when hovering over isue', asy
   const field = page.locator('#message');
   await field.fill(issueDraft);
   const { x, y } = await issuePoint(field);
+  // Force a fresh measurement between entering the word and the hover delay.
+  await page.evaluate(() => window.addEventListener('pointermove', () => {
+    window.dispatchEvent(new Event('resize'));
+  }, { once: true }));
   await page.mouse.move(x, y);
   await apply.waitFor();
   const panel = page.locator('gramatic-assistant section');
@@ -486,4 +513,61 @@ test('the website content script also offers issue when hovering over isue', asy
   assert.equal(await panel.locator('strong').textContent(), 'issue');
   await apply.click();
   assert.equal(await field.inputValue(), issueFixed);
+});
+
+async function expectWebsiteOff(field) {
+  await field.fill(original);
+  await field.press('Alt+Shift+KeyG');
+  await assert.rejects(page.locator('gramatic-assistant').waitFor({
+    state: 'attached', timeout: 1500,
+  }), errors.TimeoutError);
+  assert.equal(await read(field), original);
+}
+
+test('clearing consent restores first use and only Allow enables corrections on websites', async t => {
+  const popup = await openPopup();
+  t.after(() => popup.close());
+  const field = page.locator('#message');
+  await field.fill(original);
+  await review.waitFor();
+  await popup.evaluate(() => chrome.storage.local.remove('enabled'));
+  await expectWelcome(popup);
+  await page.locator('gramatic-assistant').waitFor({ state: 'detached' });
+  // Verify the missing key on a fresh page as well as on the existing tab.
+  await page.reload();
+  await popup.reload();
+  await expectWelcome(popup);
+  await expectWebsiteOff(field);
+  await popup.locator('#allow-web').click();
+  await expectChoice(popup, true);
+  await review.click();
+  assert.equal(await read(field), original);
+  await apply.click();
+  assert.equal(await read(field), corrected);
+});
+
+test('Quick only keeps websites off until opt-in and disabling removes existing suggestions', async t => {
+  const popup = await openPopup();
+  t.after(() => popup.close());
+  const field = page.locator('#message');
+  await popup.evaluate(() => chrome.storage.local.remove('enabled'));
+  await expectWelcome(popup);
+  await popup.locator('#quick-only').click();
+  await expectChoice(popup, false);
+  await popup.locator('#text').fill(original);
+  await popup.locator('#suggestions button').first().click();
+  assert.equal(await popup.locator('#text').inputValue(), corrected);
+  await popup.reload();
+  await expectChoice(popup, false);
+  await expectWebsiteOff(field);
+
+  const toggle = popup.locator('#enabled');
+  await toggle.check();
+  await expectChoice(popup, true);
+  await review.click();
+  await apply.waitFor();
+  await toggle.uncheck();
+  await expectChoice(popup, false);
+  await page.locator('gramatic-assistant').waitFor({ state: 'detached' });
+  await expectWebsiteOff(field);
 });

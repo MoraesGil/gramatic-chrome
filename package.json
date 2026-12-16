@@ -1,6 +1,6 @@
 {
   "name": "gramatic-chrome",
-  "version": "0.2.1-beta.1",
+  "version": "0.2.3-beta.1",
   "private": true,
   "scripts": {
     "test": "node --test test/*.test.cjs",

@@ -16,7 +16,7 @@ Gramatic does not collect browsing history, sell data, track usage, create adver
 
 ## Where the checker runs
 
-Chrome allows Gramatic to run on HTTP and HTTPS pages and their matching frames so it can find the focused editor. Website checking is enabled by default. The extension skips password inputs, common code editors, recognized sensitive fields and supported opt-out attributes. A custom form can use labels or controls that Gramatic cannot recognize.
+Chrome allows Gramatic to run on HTTP and HTTPS pages and their matching frames so it can find the focused editor. Website checking stays off until you enable it. On first use, choose whether to check only drafts you enter in Quick check or also text on websites. The extension skips password inputs, common code editors, recognized sensitive fields and supported opt-out attributes. A custom form can use labels or controls that Gramatic cannot recognize.
 
 A website controls its own editor. It can read what you type, corrections shown in the page and edits you accept. Website storage, browser features and clipboard history are separate from Gramatic. Avoid typing confidential data into a website that you do not trust.
 

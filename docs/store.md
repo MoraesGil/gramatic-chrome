@@ -4,6 +4,8 @@
 
 **THIS EXTENSION IS FOR BETA TESTING.**
 
+Open the extension first and choose where to check text. Quick check reviews drafts you enter in the popup. If you enable website checks, Gramatic also reads the active text field, including messages, and nearby labels to suggest corrections and skip sensitive fields. All checks run on your device. Only your preference is saved.
+
 Check your English while writing pull requests, issue descriptions and messages. Gramatic highlights likely mistakes and offers a replacement next to the word. Hover or click to review it. You decide which changes to apply.
 
 - Check common spelling errors, verb forms, repeated words and technical names.
@@ -25,8 +27,8 @@ The beta uses a limited set of English rules. It may miss a typo or flag a corre
 
 ## Listing assets
 
-[Icon](../extension/icons/icon128.png) · [Quick check](images/quick-check.png) · [Website editor](images/inline.png) · [Small tile](images/tile.png) · [Marquee](images/marquee.png)
+[Icon](../extension/icons/icon128.png) · [Quick check](images/quick-check.png) · [Website editor](images/inline.png) · [First run](images/first-use.png) · [Small tile](images/tile.png) · [Marquee](images/marquee.png)
 
 ## Reviewer instructions
 
-Open the toolbar popup. Enter `This PR fixes the isue in the login flow.` and hover over **isue**. Select **issue** and verify the corrected sentence. Click **Undo** to restore the draft. Repeat in a standard text area on an HTTPS page with website checking enabled. No sign-in is needed.
+Open the toolbar popup and select **Enable website checks and Quick check**. Enter `This PR fixes the isue in the login flow.` and hover over **isue**. Select **issue** and verify the corrected sentence. Click **Undo** to restore the draft. Repeat in a standard text area on an HTTPS page with website checking enabled. No sign-in is needed.

@@ -17,10 +17,10 @@
 
 ## Install the beta
 
-1. [Download the 0.2.1 beta source ZIP](https://github.com/MoraesGil/gramatic-chrome/archive/refs/tags/v0.2.1-beta.1.zip) and extract it to a folder you plan to keep.
+1. [Download the 0.2.3 beta source ZIP](https://github.com/MoraesGil/gramatic-chrome/archive/refs/tags/v0.2.3-beta.1.zip) and extract it to a folder you plan to keep.
 2. Open `chrome://extensions`. Turn on **Developer mode** and choose **Load unpacked**.
 3. Select the **`extension/`** folder inside the extracted project. It contains `manifest.json`.
-4. Refresh the tabs where you want suggestions. Pin Gramatic in Chrome's Extensions menu for easy access to **Quick check**.
+4. Open Gramatic from Chrome's Extensions menu. [Choose where to check](docs/images/first-use.png) with **Enable website checks and Quick check** or **Use Quick check only**. Refresh existing tabs for website suggestions.
 
 Keep Developer mode on for this unpacked installation. To update, replace the contents of the same folder, select **Reload** on the extension card and refresh your tabs. You can also clone this repository and load `extension/` directly. There is no build step for local use.
 
@@ -44,7 +44,7 @@ Hover over **isue** or click it. Select **issue** to change that occurrence. In 
 | The **G** counter | Open the first suggestion with a click or **Alt + Shift + G** (**Option + Shift + G** on Mac). |
 | Several changes in Quick check | Review the list or use **Apply all**. **Copy** writes the draft to your clipboard. |
 
-Turn off **Check text on websites** to keep using Quick check on its own.
+Website checks start only after you enable them. Use **Check text on websites** in the popup to change your choice at any time.
 
 ## Built for developer writing
 
@@ -82,7 +82,7 @@ npm run test:browser
 npm run build
 ```
 
-Browser tests run the real extension in a disposable Chromium profile with synthetic pages. Use `CHROMIUM_PATH` to select an existing Chrome for Testing executable. Packaging requires `zip` and includes only the runtime files in `dist/gramatic-0.2.1.zip`.
+Browser tests run the real extension in a disposable Chromium profile with synthetic pages. Use `CHROMIUM_PATH` to select an existing Chrome for Testing executable. Packaging requires `zip` and includes only the runtime files in `dist/gramatic-0.2.3.zip`.
 
 | Start here | Responsibility |
 | --- | --- |

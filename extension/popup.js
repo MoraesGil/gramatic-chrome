@@ -129,40 +129,56 @@
     result.textContent = 'Checking…';
   }
 
-  // The website switch is the popup's only persistent state.
+  // A missing setting means no choice yet. Do not check drafts or fields until then.
+  const welcome = byId('welcome');
+  const siteSetting = byId('site-setting');
+  const main = document.querySelector('main');
+  const allow = byId('allow-web');
+  const quickOnly = byId('quick-only');
+
   function showSetting(value) {
-    enabled.indeterminate = false;
-    enabled.checked = value;
-    byId('shortcut').hidden = !value;
-    enabled.disabled = false;
+    const chosen = typeof value === 'boolean';
+    const starting = main.hidden && chosen;
+    main.hidden = siteSetting.hidden = !chosen;
+    welcome.hidden = chosen;
     storageError.hidden = true;
+    enabled.checked = value === true;
+    enabled.disabled = !chosen;
+    byId('shortcut').hidden = !enabled.checked;
+    byId('scope').hidden = enabled.checked;
+    if (!chosen) {
+      invalidate();
+      previous = null;
+      text.value = text.defaultValue;
+      snapshot = '';
+    } else if (starting) {
+      render();
+    }
   }
 
-  chrome.storage.local.get({ enabled: true })
-    .then(settings => showSetting(settings.enabled))
-    .catch(() => {
-      enabled.indeterminate = true;
-      enabled.disabled = false;
-      storageError.textContent = 'Setting unavailable. Click the switch to set it again.';
-      storageError.hidden = false;
-    });
-
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.enabled) showSetting(changes.enabled.newValue ?? true);
-  });
-
-  enabled.addEventListener('change', async () => {
-    const value = enabled.checked;
-    enabled.disabled = true;
+  async function saveChoice(value) {
+    enabled.disabled = allow.disabled = quickOnly.disabled = true;
     try {
       await chrome.storage.local.set({ enabled: value });
       showSetting(value);
     } catch {
-      showSetting(!value);
-      storageError.textContent = 'Could not save your change. Try again.';
+      enabled.checked = !value;
+      storageError.textContent = 'Could not save your choice. Try again.';
       storageError.hidden = false;
+    } finally {
+      enabled.disabled = main.hidden;
+      allow.disabled = quickOnly.disabled = false;
     }
+  }
+
+  allow.onclick = () => saveChoice(true);
+  quickOnly.onclick = () => saveChoice(false);
+  enabled.onchange = () => saveChoice(enabled.checked);
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.enabled) showSetting(changes.enabled.newValue);
   });
+  chrome.storage.local.get('enabled').then(settings => showSetting(settings.enabled))
+    .catch(() => showSetting(undefined));
 
   function update(value, undo = false) {
     previous = undo ? null : text.value;
@@ -250,5 +266,4 @@
       byId('copy-status').textContent = 'Copy the selected text with Ctrl+C or ⌘C.';
     }
   };
-  render();
 })();

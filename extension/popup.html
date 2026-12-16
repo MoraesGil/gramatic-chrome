@@ -19,16 +19,24 @@
     </span>
   </header>
 
-  <section class="web">
+  <section class="web" id="welcome" aria-labelledby="welcome-title" hidden>
+    <h2 id="welcome-title">Where should Gramatic check your English?</h2>
+    <p>Quick check reviews text you type or paste here. Website checking also reads the active text field, including messages, and its labels to find mistakes and skip sensitive fields.</p>
+    <p>Checks run on this device. Gramatic sends no text and saves only your choice. Websites can still see their own fields.</p>
+    <button type="button" id="allow-web">Enable website checks and Quick check</button>
+    <button type="button" id="quick-only">Use Quick check only</button>
+  </section>
+  <p id="storage-error" role="alert" hidden></p>
+  <section id="site-setting" class="web" hidden>
     <label>
       Check text on websites
-      <input type="checkbox" role="switch" id="enabled" aria-describedby="shortcut" disabled>
+      <input type="checkbox" role="switch" id="enabled" aria-describedby="shortcut scope" disabled>
     </label>
     <p id="shortcut">Open suggestions in a text field with <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>G</kbd></p>
-    <p id="storage-error" role="alert" hidden></p>
+    <p id="scope" hidden>Turn on to check active website fields, including messages, and their labels on this device. Gramatic sends no text.</p>
   </section>
 
-  <main>
+  <main hidden>
     <div class="bar">
       <h2><label for="text">Quick check</label></h2>
       <button id="undo" hidden>Undo</button>

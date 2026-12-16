@@ -150,7 +150,9 @@
       clearHover();
       pending = box;
       hoverTimer = setTimeout(() => {
-        if (boxes.includes(box) && !selected()) show(box.issue, box, false);
+        // A resize or font load can recreate every box while the pointer stays still.
+        const current = hit(e);
+        if (current?.issue === box.issue && !selected()) show(current.issue, current, false);
       }, 320);
     } else {
       clearTimeout(hoverTimer);
@@ -355,11 +357,11 @@
   window.addEventListener('pagehide', () => { close(); field = null; });
 
   function setEnabled(value) {
-    enabled = value !== false;
+    enabled = value === true;
     schedule(document.activeElement);
   }
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.enabled) setEnabled(changes.enabled.newValue);
   });
-  chrome.storage.local.get({ enabled: true }).then(({ enabled }) => setEnabled(enabled)).catch(() => setEnabled(false));
+  chrome.storage.local.get({ enabled: false }).then(({ enabled }) => setEnabled(enabled)).catch(() => setEnabled(false));
 })();

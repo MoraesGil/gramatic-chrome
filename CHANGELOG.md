@@ -1,5 +1,13 @@
 # Releases
 
+## 0.2.3 beta
+
+- Keep a pending suggestion when Chrome measures the same word again during hover.
+
+## 0.2.2 beta (store draft)
+
+- Choose between Quick check alone and website suggestions on first use. Website fields are checked only after you enable this option. You can change it anytime in the popup.
+
 ## 0.2.1 beta
 
 - Quick check now underlines words inside the draft. Hover or click a word and choose the replacement to fix just that occurrence.
