@@ -18,8 +18,9 @@ For updates, replace the files in the same location, click **Reload** on the Gra
 
 | Action | Result |
 | --- | --- |
-| Type in an ordinary web text field | A small **G** button counts suggestions after a short pause. |
-| Click **G** or press **Alt + Shift + G** (Option + Shift + G on Mac) | Review a specific change and its reason. Choose **Apply**, **Ignore** or **Escape**. |
+| Type in an ordinary web text field | After a short pause, the field shows red underlines for corrections and blue underlines for capitalization and technical names. |
+| Hover over an underline or click the word | See the suggestion beside that occurrence. Click the suggested text or **Apply** to change it. **Ignore** hides only that occurrence until the next check. **Esc** closes the card. |
+| Click **G** or press **Alt + Shift + G** (Option + Shift + G on Mac) | Review the first suggestion, even when an inline mark is unavailable. |
 | Use the browser's Undo shortcut | Undo an accepted edit where the editor supports native undo. |
 | Open the toolbar popup | Edit an example, paste a draft, apply one or all suggestions, undo the last change, or copy the result. |
 | Turn off **Check text on websites** | Pause site suggestions. The popup still works. |
@@ -29,10 +30,12 @@ For updates, replace the files in the same location, click **Reload** on the Gra
 ```text
 Focused field → eligibility check → 320 ms pause → local English rules
                                                       ↓
-                                      Review → Apply or ignore
+                                      Underline → Review → Apply or ignore
 ```
 
 The checker uses English grammar patterns, a typo dictionary and developer vocabulary. It handles common subject–verb errors, articles, verb forms, repeated words, contractions, and spelling such as `dependancy` and `enviroment`. It skips common URLs, identifiers, inline code and fenced code. The browser runs plain JavaScript with no model, native helper, server or runtime dependencies.
+
+The extension measures text with native DOM ranges in rich text and Chrome's value ranges in plain inputs. It draws marks in a separate layer. Clicking and dragging still selects the original text. Chrome builds without value ranges keep the **G** counter and keyboard shortcut on plain fields.
 
 **Beta limits.** Rules miss some errors and can produce false positives. Check suggestions before applying them. Language and code detection use heuristics. A check covers at most 32,768 UTF-16 units and returns up to 64 suggestions. Large fields are skipped. Rich-text changes stay inside a single text node. Custom editors, browser pages, PDF viewers and canvas-based editors may need the popup. The popup discards your draft on close.
 
@@ -55,6 +58,6 @@ npm run test:browser
 npm run build
 ```
 
-The integration suite loads the unpacked extension in a disposable Chromium profile with synthetic pages. Set `CHROMIUM_PATH` to use an existing Chromium or Chrome for Testing executable. Packaging uses the `zip` command and an explicit file list, producing `dist/gramatic-0.1.0.zip`. Only the contents of `extension/` ship.
+The integration suite loads the unpacked extension in a disposable Chromium profile with synthetic pages. Set `CHROMIUM_PATH` to use an existing Chromium or Chrome for Testing executable. Packaging uses the `zip` command and an explicit file list, producing `dist/gramatic-0.2.0.zip`. Only the contents of `extension/` ship.
 
 The standalone rules are in [engine.js](extension/engine.js). Add examples and counterexamples in [engine.test.cjs](test/engine.test.cjs) when changing a rule.

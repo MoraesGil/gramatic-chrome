@@ -12,7 +12,8 @@
   const maxLength = 32768;
   let enabled = false;
   let field, timer, host, shadow, frame, resize;
-  let snapshot = '', parts, issues = [], expanded = false, composing = false;
+  let snapshot = '', parts, issues = [], active, composing = false;
+  let layer, ui, boxes = [], hoverTimer, leaveTimer, pending, pinned, anchor;
 
   function eligible(el) {
     if (!el?.isConnected || el.closest(excluded) || el.disabled || el.readOnly) return false;
@@ -65,31 +66,111 @@
     resize?.disconnect();
     window.removeEventListener('scroll', schedulePosition, true);
     window.removeEventListener('resize', schedulePosition);
+    document.fonts.removeEventListener('loadingdone', schedulePosition);
+    document.removeEventListener('pointermove', onMove, true);
+    document.removeEventListener('pointerdown', onDown, true);
+    document.removeEventListener('click', onClick, true);
+    clearHover();
     host?.remove();
     host = shadow = resize = null;
-    expanded = false;
+    ui = layer = active = anchor = null;
+    boxes = [];
     issues = [];
     parts = null;
     snapshot = '';
   }
 
+  function currentIssue(issue) {
+    if (!enabled || composing || !issues.includes(issue) || !eligible(field)) return false;
+    const current = read(field);
+    if (!current || current.text !== snapshot || !!current.parts !== !!parts) return false;
+    return !parts || locate(parts, issue)?.node === locate(current.parts, issue)?.node;
+  }
+
   function position() {
     if (!host) return;
-    if (!field?.isConnected) return close();
+    if (!field?.isConnected || !host.isConnected || !eligible(field)) return close();
+    if (!parts && field.value !== snapshot) return close();
     const rect = field.getBoundingClientRect();
-    const { width, height } = host.getBoundingClientRect();
     const out = rect.right <= 0 || rect.left >= innerWidth || rect.bottom <= 0 ||
-      rect.top >= innerHeight || !rect.width || !rect.height;
-    const below = Math.min(rect.bottom, innerHeight) + 6;
-    let top = below;
-    if (below + height > innerHeight - 8) {
-      top = rect.top > height + 12 ? rect.top - height - 6 : rect.bottom - height - 8;
-    }
-    const left = Math.max(6, Math.min(rect.right - width, innerWidth - width - 8));
-    host.style.setProperty('left', left + 'px', 'important');
-    host.style.setProperty('top', Math.max(6, Math.min(top, innerHeight - height - 6)) + 'px', 'important');
+      rect.top >= innerHeight || !rect.width || !rect.height || !field.checkVisibility({ visibilityProperty: true });
     host.style.setProperty('visibility', out ? 'hidden' : 'visible', 'important');
+    if (out) { boxes = []; return; }
+
+    boxes = Gramatic.paint(layer, field, issues, active, issue => parts && locate(parts, issue));
+    const target = boxes.find(b => b.issue === active && b.left === anchor?.left && b.top === anchor?.top)
+      || boxes.find(b => b.issue === active);
+    if (anchor && !target) return dismiss();
+    const { width, height } = ui.getBoundingClientRect();
+    const origin = target || rect;
+    let top = origin.bottom + 6;
+    if (top + height > innerHeight - 8) {
+      top = origin.top >= height + 12 ? origin.top - height - 6 : innerHeight - height - 8;
+    }
+    const left = target ? target.left - 12 : rect.right - width;
+    ui.style.left = Math.max(6, Math.min(left, innerWidth - width - 8)) + 'px';
+    ui.style.top = Math.max(6, top) + 'px';
   }
+
+  function clearHover() {
+    clearTimeout(hoverTimer);
+    clearTimeout(leaveTimer);
+    leaveTimer = pending = null;
+  }
+
+  // Marks never receive pointer events. The browser still positions the caret and handles drags.
+  function hit(e) {
+    if (!field?.contains(e.target)) return;
+    return boxes.find(b => e.clientX >= b.left && e.clientX < b.right &&
+      e.clientY >= b.top && e.clientY <= b.bottom);
+  }
+
+  function selected() {
+    return parts ? !window.getSelection().isCollapsed : field.selectionStart !== field.selectionEnd;
+  }
+
+  function show(issue, box, pin, focus = false) {
+    clearHover();
+    if (!currentIssue(issue)) return close();
+    active = issue;
+    anchor = box;
+    pinned = pin;
+    render(focus);
+  }
+
+  function onMove(e) {
+    if (!e.isTrusted || e.pointerType !== 'mouse' || e.buttons || composing) return;
+    if (e.target === host) return clearHover();
+    const box = hit(e);
+    if (box && !selected()) {
+      clearTimeout(leaveTimer);
+      leaveTimer = null;
+      if (box.issue === active) return clearHover();
+      if (box === pending) return;
+      clearHover();
+      pending = box;
+      hoverTimer = setTimeout(() => {
+        if (boxes.includes(box) && !selected()) show(box.issue, box, false);
+      }, 320);
+    } else {
+      clearTimeout(hoverTimer);
+      pending = null;
+      if (active && !pinned && !leaveTimer) leaveTimer = setTimeout(dismiss, 350);
+    }
+  }
+
+  function onDown(e) {
+    clearHover();
+    if (active && e.target !== host && hit(e)?.issue !== active) dismiss();
+  }
+
+  function onClick(e) {
+    if (!e.isTrusted || e.button !== 0 || e.detail !== 1 || e.shiftKey || e.ctrlKey ||
+        e.altKey || e.metaKey || composing || e.target === host || selected()) return;
+    const box = hit(e);
+    if (box) show(box.issue, box, true);
+  }
+
   function schedulePosition() {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(position);
@@ -97,7 +178,7 @@
 
   function apply(issue) {
     const el = field;
-    if (!enabled || composing || !eligible(el)) return close();
+    if (!currentIssue(issue)) return close();
     el.focus({ preventScroll: true });
     if (el !== field || !eligible(el)) return close();
     const current = read(el);
@@ -137,12 +218,17 @@
 
   function mount() {
     host = element('gramatic-assistant');
-    host.style.cssText = 'all:initial!important;position:fixed!important;display:block!important;z-index:2147483647!important;top:0!important;left:0!important;width:max-content!important;direction:ltr!important;';
+    host.style.cssText = 'all:initial!important;position:fixed!important;display:block!important;z-index:2147483647!important;top:0!important;left:0!important;width:0!important;height:0!important;pointer-events:none!important;direction:ltr!important;';
     shadow = host.attachShadow({ mode: 'open' });
     const sheet = new CSSStyleSheet();
     sheet.replaceSync([
       ':host{color-scheme:light dark}',
       '*{box-sizing:border-box;font:500 14px/1.45 system-ui,sans-serif}',
+      'aside{position:fixed;width:max-content;pointer-events:auto}',
+      'i{position:fixed;pointer-events:none;border-radius:2px;box-shadow:inset 0 -2px #e44863;background:#e4486314}',
+      'i.style{box-shadow:inset 0 -2px #6774eb;background:#6774eb12}',
+      'i.active{background:#e4486338}i.active.style{background:#6774eb35}',
+      '@media(forced-colors:active){i{border-bottom:2px solid Mark}}',
       'button{background:transparent;border:0;padding:7px 11px;border-radius:9px;cursor:pointer;color:inherit;font-weight:600}',
       'button:focus-visible{outline:3px solid #998cff;outline-offset:2px}',
       'button:hover{background:#8882}',
@@ -150,10 +236,10 @@
       '[data-action=review]{font-size:13px;padding:5px 12px;border:2px solid white;border-radius:20px;box-shadow:0 2px 10px #18114133}',
       '[data-action=review]:hover,[data-action=apply]:hover{background:#4338b8}',
       'section{width:min(312px,96vw);max-height:95vh;overflow:auto;padding:13px 16px 15px;border:1px solid #8884;border-radius:16px;background:white;color:#262440;box-shadow:0 8px 32px #1e154828}',
-      'header,footer,div{display:flex;align-items:center;gap:9px}',
+      'header,footer,.change{display:flex;align-items:center;gap:9px}',
       'header{color:#605997;font-size:12px;font-weight:700;justify-content:space-between}',
       'header button{padding:2px 7px;font-size:18px}',
-      'div{margin:9px 0 6px;overflow-wrap:anywhere;flex-wrap:wrap}',
+      '.change{margin:8px 0 6px;padding:4px 0;overflow-wrap:anywhere;flex-wrap:wrap;text-align:left}',
       'del,strong{font-weight:650;font-size:17px}',
       'del{color:#ae3b52} strong{padding:1px 6px;background:#d8f8eb;color:#105b4d;border-radius:5px}',
       'p{margin:7px 0 15px}footer{justify-content:flex-end}',
@@ -161,7 +247,16 @@
     ].join('\n'));
     shadow.adoptedStyleSheets = [sheet];
     shadow.addEventListener('mousedown', e => e.preventDefault());
+    layer = element('div');
+    layer.setAttribute('aria-hidden', 'true');
+    ui = element('aside');
+    ui.lang = 'en';
+    shadow.append(layer, ui);
     document.documentElement.append(host);
+    document.addEventListener('pointermove', onMove, true);
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('click', onClick, true);
+    document.fonts.addEventListener('loadingdone', schedulePosition);
     window.addEventListener('scroll', schedulePosition, true);
     window.addEventListener('resize', schedulePosition);
     resize = new ResizeObserver(schedulePosition);
@@ -171,30 +266,27 @@
   function render(focus = false) {
     if (!issues.length) return close();
     if (!host?.isConnected) mount();
-    if (!expanded) {
+    if (!active) {
       const label = 'Review ' + issues.length + (issues.length === 1 ? ' suggestion' : ' suggestions');
-      shadow.replaceChildren(button('review', 'G · ' + issues.length, label, () => {
-        expanded = true;
-        render(!!shadow.activeElement);
-      }));
+      ui.replaceChildren(button('review', 'G · ' + issues.length, label,
+        () => show(issues[0], null, true, !!shadow.activeElement)));
     } else {
-      const issue = issues[0];
+      const issue = active;
       const panel = element('section');
       panel.setAttribute('role', 'dialog');
       panel.setAttribute('aria-label', 'Gramatic suggestions');
-      const heading = element('header', 'Gramatic  ·  ' + issues.length + ' left');
+      const heading = element('header', 'Gramatic  ·  ' + (issues.indexOf(issue) + 1) + ' of ' + issues.length);
       heading.append(button('close', '×', 'Close suggestions', dismiss));
-      const change = element('div');
+      const change = button('suggestion', '', 'Use ' + issue.replacement, () => apply(issue));
+      change.className = 'change';
       change.append(element('del', issue.original), ' → ', element('strong', issue.replacement || 'Remove'));
       const actions = element('footer');
       actions.append(button('ignore', 'Ignore', 'Ignore this suggestion', () => {
-        const keyboard = !!shadow.activeElement;
-        issues.shift();
-        if (issues.length) render(keyboard);
-        else dismiss();
+        issues = issues.filter(item => item !== issue);
+        dismiss();
       }), button('apply', 'Apply', 'Apply suggestion', () => apply(issue)));
       panel.append(heading, change, element('p', issue.message), actions);
-      shadow.replaceChildren(panel);
+      ui.replaceChildren(panel);
     }
     position();
     if (focus) shadow?.querySelector('[data-action=apply]')?.focus({ preventScroll: true });
@@ -202,8 +294,10 @@
 
   function dismiss() {
     const restore = host && document.activeElement === host;
-    close();
+    clearHover();
+    active = anchor = null;
     if (restore) field?.focus({ preventScroll: true });
+    render();
   }
 
   function check(open) {
@@ -214,7 +308,8 @@
     snapshot = current.text;
     issues = Gramatic.check(snapshot);
     if (current.parts) issues = issues.filter(issue => locate(current.parts, issue));
-    expanded = open;
+    active = open ? issues[0] : null;
+    pinned = open;
     render(open);
   }
 
@@ -247,8 +342,8 @@
   document.addEventListener('keydown', e => {
     if (!enabled || e.isComposing || composing || !e.isTrusted) return;
     if (e.key === 'Escape' && host) {
-      if (expanded) { e.preventDefault(); e.stopPropagation(); }
-      dismiss();
+      if (active) { e.preventDefault(); e.stopPropagation(); dismiss(); }
+      else close();
     } else if (e.code === 'KeyG' && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey &&
                eligible(e.target)) {
       e.preventDefault();

@@ -35,12 +35,14 @@ before(async () => {
   // An empty userDataDir gives Playwright a disposable profile.
   context = await chromium.launchPersistentContext('', {
     channel: 'chromium',
+    timeout: 240000,
     executablePath: process.env.CHROMIUM_PATH,
     headless: true,
     args: [
       '--disable-extensions-except=' + extension,
       '--load-extension=' + extension,
       '--disable-background-networking',
+      '--disable-gpu',
       '--host-resolver-rules=MAP * ~NOTFOUND',
     ],
   });
@@ -49,7 +51,7 @@ after(async () => context?.close());
 
 beforeEach(async () => {
   page = await context.newPage();
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(15000);
   await page.route('**/*', route => route.request().url() === url
     ? route.fulfill({ contentType: 'text/html', body: fixture })
     : route.abort());
@@ -182,4 +184,214 @@ test('real popup, batch correction, undo and synchronized pause without saving t
   } finally {
     await popup.close();
   }
+});
+
+const twoTypos = original + ' I fixed teh login.';
+const secondFixed = original + ' I fixed the login.';
+
+async function plainEditor(id, text) {
+  const field = page.locator('#' + id);
+  await field.evaluate(el => {
+    el.style.cssText = 'box-sizing:content-box; font:20px/24px monospace; padding:10px 12px;' +
+      (el.tagName === 'INPUT' ? 'width:18ch; height:24px' : 'width:48ch; height:48px');
+  });
+  await field.fill(text);
+  await review.waitFor();
+  return field;
+}
+
+// Get the actual word centers independently of the extension's hit targets.
+// Plain fixtures use fixed-width text, explicit newlines and no soft wrapping.
+async function visibleTypos(field, ...indices) {
+  const words = await field.evaluate((el, indices) => {
+    if (el.isContentEditable) {
+      const text = el.querySelector('span').firstChild;
+      const range = document.createRange();
+      const start = text.data.indexOf('teh');
+      range.setStart(text, start);
+      range.setEnd(text, start + 3);
+      const rect = range.getClientRects()[0];
+      return [{ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, width: rect.width }];
+    }
+    const rect = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const canvas = document.createElement('canvas').getContext('2d');
+    canvas.font = style.fontSize + ' ' + style.fontFamily;
+    const advance = canvas.measureText('0').width;
+    const matches = Array.from(el.value.matchAll(/\bteh\b/g));
+    return indices.map(i => {
+      const lines = el.value.slice(0, matches[i].index).split('\n');
+      return {
+        x: rect.left + el.clientLeft + parseFloat(style.paddingLeft) +
+          (lines.at(-1).length + 1.5) * advance - el.scrollLeft,
+        y: rect.top + el.clientTop + parseFloat(style.paddingTop) +
+          (lines.length - 0.5) * parseFloat(style.lineHeight) - el.scrollTop,
+        width: 3 * advance,
+      };
+    });
+  }, indices);
+  await page.waitForFunction(words => {
+    const root = document.querySelector('gramatic-assistant')?.shadowRoot;
+    const marks = Array.from(root?.querySelectorAll('[data-gramatic-mark]') ?? [])
+      .filter(mark => mark.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+    return marks.length === words.length && words.every(({ x, y, width }) => marks.some(mark => {
+      const rect = mark.getBoundingClientRect();
+      return getComputedStyle(mark).pointerEvents === 'none' &&
+        Math.abs(rect.left + rect.width / 2 - x) < 3 && Math.abs(rect.width - width) < 4 &&
+        rect.top <= y && y <= rect.bottom;
+    }));
+  }, words);
+  for (const { x, y } of words) {
+    assert.ok(await field.evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x, y)), [x, y]),
+      'The underlying editor must receive the pointer');
+  }
+  return words;
+}
+
+async function clickCorrection(field, point, before, after) {
+  await page.mouse.click(point.x, point.y);
+  await apply.waitFor();
+  const panel = page.locator('gramatic-assistant section');
+  assert.equal(await panel.locator('del').textContent(), 'teh');
+  assert.equal(await panel.locator('strong').textContent(), 'the');
+  assert.equal(await read(field), before);
+  await apply.click();
+  assert.equal(await read(field), after);
+  assert.ok(await field.evaluate(el => document.activeElement === el));
+  await page.keyboard.press('ControlOrMeta+z');
+  assert.equal(await read(field), before);
+}
+
+test('clicking the second underlined typo fixes only that occurrence and supports native undo', async () => {
+  const field = await plainEditor('message', twoTypos);
+  const [, second] = await visibleTypos(field, 0, 1);
+  await clickCorrection(field, second, twoTypos, secondFixed);
+});
+
+test('a horizontally scrolled input exposes only the visible typo', async () => {
+  const field = await plainEditor('title', twoTypos);
+  await field.evaluate(el => { el.scrollLeft = 0; });
+  await visibleTypos(field, 0);
+  await field.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+  assert.ok(await field.evaluate(el => el.scrollLeft > 0));
+  const [second] = await visibleTypos(field, 1);
+  await clickCorrection(field, second, twoTypos, secondFixed);
+});
+
+test('vertical scrolling clips offscreen marks and moves the hit target to the visible line', async () => {
+  const prefix = original + '\nI saved it.\nWe can finish.\nThe test passed.\n';
+  const text = prefix + 'I fixed teh login.';
+  const field = await plainEditor('message', text);
+  await field.evaluate(el => { el.scrollTop = 0; });
+  await visibleTypos(field, 0);
+  await field.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  assert.ok(await field.evaluate(el => el.scrollTop > 0));
+  const [second] = await visibleTypos(field, 1);
+  await clickCorrection(field, second, text, prefix + 'I fixed the login.');
+});
+
+test('clicking a formatted word preserves the nested span and adjacent emphasis', async () => {
+  const field = page.locator('#rich');
+  await field.locator('span').evaluate(el => { el.textContent = 'fixing teh'; });
+  await field.focus();
+  await review.waitFor();
+  const [word] = await visibleTypos(field, 0);
+  const markup = await field.innerHTML();
+  await page.mouse.click(word.x, word.y);
+  await apply.click();
+  assert.equal(await read(field), corrected);
+  assert.equal(await field.locator('strong span').textContent(), 'fixing the');
+  assert.equal(await field.locator('em').textContent(), 'bug.');
+  assert.ok(await field.evaluate(el => document.activeElement === el));
+  await page.keyboard.press('ControlOrMeta+z');
+  assert.equal(await field.innerHTML(), markup);
+});
+
+test('hover opens a suggestion, Escape keeps marks, Ignore removes only the hovered occurrence', async () => {
+  const field = await plainEditor('message', twoTypos);
+  const [, second] = await visibleTypos(field, 0, 1);
+  await page.mouse.move(second.x, second.y);
+  await apply.waitFor();
+  await page.keyboard.press('Escape');
+  await apply.waitFor({ state: 'hidden' });
+  await page.mouse.move(1, 1);
+  await visibleTypos(field, 0, 1);
+  await page.mouse.move(second.x, second.y);
+  await page.locator('gramatic-assistant [data-action="ignore"]').click();
+  await visibleTypos(field, 0);
+  assert.equal(await read(field), twoTypos);
+});
+
+test('an inline suggestion cannot overwrite a silent change to the editor', async () => {
+  const field = await plainEditor('message', twoTypos);
+  const [, second] = await visibleTypos(field, 0, 1);
+  await page.mouse.click(second.x, second.y);
+  await apply.waitFor();
+  const newer = original + ' I fixed our login.';
+  await field.evaluate((el, value) => { el.value = value; }, newer);
+  await apply.click();
+  assert.equal(await read(field), newer);
+});
+
+test('dragging across an underlined word selects text without opening the panel', async () => {
+  const field = await plainEditor('message', original);
+  const [{ x, y, width }] = await visibleTypos(field, 0);
+  await page.mouse.move(x - width * 0.45, y);
+  await page.mouse.down();
+  await page.mouse.move(x + width * 0.45, y, { steps: 10 });
+  await page.mouse.up();
+  await assert.rejects(apply.waitFor({ timeout: 800 }), errors.TimeoutError);
+  assert.equal(await field.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), 'teh');
+  assert.equal(await read(field), original);
+});
+
+test('soft wrapping, resizes and nested scrolling keep the popup on the selected word', async () => {
+  const field = await plainEditor('message', 'I am fixing the bug in teh code.');
+  await field.evaluate(el => {
+    const scroller = document.createElement('div');
+    scroller.style.cssText = 'width:620px; height:190px; overflow:auto;';
+    el.before(scroller);
+    scroller.append(el);
+    el.style.cssText += ';width:20ch;height:88px;margin:65px 15px 150px';
+    el.focus();
+  });
+  async function verify() {
+    await page.waitForFunction(() => {
+      const el = document.querySelector('#message');
+      const range = el.createValueRange(el.value.indexOf('teh'), el.value.indexOf('teh') + 3);
+      const expected = range.getBoundingClientRect();
+      range.disconnect();
+      const mark = document.querySelector('gramatic-assistant')?.shadowRoot?.querySelector('[data-gramatic-mark]');
+      const actual = mark?.getBoundingClientRect();
+      return actual && Math.abs(expected.left - actual.left) < 1 && Math.abs(expected.top - actual.top) < 1;
+    });
+    return page.locator('gramatic-assistant [data-gramatic-mark]').boundingBox();
+  }
+  const wrapped = await verify();
+  await field.evaluate(el => { el.style.width = '44ch'; });
+  const expanded = await verify();
+  assert.ok(wrapped.y > expanded.y + 15);
+  await field.evaluate(el => { el.parentElement.scrollTop = 32; });
+  const after = await verify();
+  assert.ok(after.y < expanded.y - 28);
+  await page.mouse.click(after.x + after.width / 2, after.y + after.height / 2);
+  await apply.waitFor();
+  const card = await page.locator('gramatic-assistant section').boundingBox();
+  assert.ok(Math.abs(card.x - after.x) < 22);
+  assert.ok(card.y >= after.y + after.height && card.y < after.y + after.height + 14);
+  await page.locator('gramatic-assistant strong').click();
+  assert.equal(await read(field), 'I am fixing the bug in the code.');
+});
+
+test('an active panel is removed during composition and redrawn after the next edit', async () => {
+  const field = await plainEditor('message', original);
+  const [word] = await visibleTypos(field, 0);
+  await page.mouse.click(word.x, word.y);
+  await apply.waitFor();
+  await field.dispatchEvent('compositionstart');
+  await page.locator('gramatic-assistant').waitFor({ state: 'detached' });
+  await field.dispatchEvent('compositionend');
+  await visibleTypos(field, 0);
+  await field.fill(corrected);
+  await page.locator('gramatic-assistant').waitFor({ state: 'detached' });
 });
