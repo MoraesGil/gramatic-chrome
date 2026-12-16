@@ -13,6 +13,122 @@
   let previous = null;
   let copyTimer, checkTimer;
 
+  // Use the same geometry as the website checker, including native scrolling and wrapping.
+  const marks = byId('marks');
+  const quick = byId('quick-fix');
+  let boxes = [], issues = [], active, snapshot, hoverTimer, leaveTimer, pending, frame;
+  let composing = false;
+
+  function paint() {
+    boxes = issues.length && snapshot === text.value
+      ? Gramatic.paint(marks, text, issues, active)
+      : [];
+    if (!boxes.length) marks.replaceChildren();
+  }
+
+  function hideFix() {
+    clearTimeout(hoverTimer);
+    clearTimeout(leaveTimer);
+    pending = leaveTimer = null;
+    quick.hidden = true;
+    if (active) {
+      active = null;
+      marks.querySelectorAll('.active').forEach(mark => mark.classList.remove('active'));
+    }
+  }
+
+  function showFix(box) {
+    if (!boxes.includes(box) || text.selectionStart !== text.selectionEnd ||
+        text.value !== snapshot || composing) return;
+    hideFix();
+    active = box.issue;
+    const after = describe(active.replacement, 'Remove');
+    quick.querySelector('del').textContent = describe(active.original, 'Insert');
+    quick.querySelector('ins').textContent = after;
+    quick.setAttribute('aria-label', 'Apply ' + after);
+    quick.hidden = false;
+    paint();
+    const { width, height } = quick.getBoundingClientRect();
+    const left = Math.min(innerWidth - width - 8, (box.left + box.right - width) / 2);
+    const top = box.bottom + height + 8 < innerHeight ? box.bottom + 4 : box.top - height - 4;
+    quick.style.left = Math.max(8, left) + 'px';
+    quick.style.top = Math.max(4, top) + 'px';
+  }
+
+  function hit(e) {
+    return boxes.find(b => e.clientX >= b.left && e.clientX < b.right &&
+      e.clientY >= b.top && e.clientY <= b.bottom);
+  }
+
+  text.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse' || e.buttons || composing) return;
+    const box = hit(e);
+    if (!box || text.selectionStart !== text.selectionEnd) return leave();
+    clearTimeout(leaveTimer);
+    leaveTimer = null;
+    if (pending === box) return;
+    clearTimeout(hoverTimer);
+    pending = box;
+    if (active !== box.issue) hoverTimer = setTimeout(() => showFix(box), 230);
+  });
+
+  function leave() {
+    clearTimeout(hoverTimer);
+    pending = null;
+    if (active && !leaveTimer) leaveTimer = setTimeout(hideFix, 320);
+  }
+
+  text.addEventListener('pointerleave', leave);
+  text.addEventListener('pointerdown', hideFix);
+  text.addEventListener('click', e => {
+    if (e.detail === 1 && !e.shiftKey && !e.metaKey && !e.altKey && !e.ctrlKey) {
+      const box = hit(e);
+      if (box) showFix(box);
+    }
+  });
+  quick.addEventListener('pointerenter', () => {
+    clearTimeout(leaveTimer);
+    leaveTimer = null;
+  });
+  quick.addEventListener('pointerleave', leave);
+  quick.addEventListener('mousedown', e => e.preventDefault());
+  quick.addEventListener('click', () => {
+    if (active) apply([active]);
+  });
+  document.addEventListener('keydown', event => {
+    if (active && event.key === 'Escape') event.preventDefault();
+    hideFix();
+  });
+  function reposition() {
+    hideFix();
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(paint);
+  }
+  text.addEventListener('scroll', reposition);
+  window.addEventListener('scroll', reposition);
+  window.addEventListener('resize', reposition);
+  document.fonts.addEventListener('loadingdone', reposition);
+  text.addEventListener('compositionstart', () => {
+    composing = true;
+    invalidate();
+  });
+  text.addEventListener('compositionend', () => {
+    composing = false;
+    render();
+  });
+
+  function invalidate() {
+    hideFix();
+    clearTimeout(checkTimer);
+    issues = boxes = [];
+    marks.replaceChildren();
+    list.replaceChildren();
+    byId('apply-all').hidden = byId('undo').hidden = byId('example').hidden = true;
+    byId('clear').hidden = copy.hidden = false;
+    result.classList.remove('clean');
+    result.textContent = 'Checking…';
+  }
+
   // The website switch is the popup's only persistent state.
   function showSetting(value) {
     enabled.indeterminate = false;
@@ -56,6 +172,7 @@
   }
 
   function apply(edits) {
+    if (composing || text.value !== snapshot || !edits.every(edit => issues.includes(edit))) return render();
     // Apply from right to left so offsets still refer to the original text.
     let value = text.value;
     for (let i = edits.length - 1; i >= 0; i--) {
@@ -72,6 +189,7 @@
 
   function render(preserveScroll = false) {
     clearTimeout(checkTimer);
+    hideFix();
     const scroll = preserveScroll ? list.scrollTop : 0;
     const value = text.value;
     byId('clear').hidden = copy.hidden = !value;
@@ -82,6 +200,8 @@
 
     const tooLong = value.length > 32768;
     const edits = tooLong ? [] : globalThis.Gramatic.check(value);
+    snapshot = value;
+    issues = edits;
     const count = edits.length;
     result.classList.toggle('clean', !count && !tooLong && !!value.trim());
     if (tooLong) result.textContent = 'Use up to 32,768 characters for a check.';
@@ -106,18 +226,14 @@
       list.append(item);
     }
     list.scrollTop = scroll;
+    paint();
   }
 
   text.addEventListener('input', () => {
     previous = null;
+    if (composing) return;
     if (text.value.length <= 2000 || text.value.length > 32768) return render(true);
-    clearTimeout(checkTimer);
-    // Invalidate stale edits immediately, then wait for a pause in long drafts.
-    byId('apply-all').hidden = byId('undo').hidden = byId('example').hidden = true;
-    byId('clear').hidden = copy.hidden = false;
-    list.replaceChildren();
-    result.classList.remove('clean');
-    result.textContent = 'Checking…';
+    invalidate();
     checkTimer = setTimeout(render, 200);
   });
   byId('clear').onclick = () => update('');

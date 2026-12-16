@@ -12,6 +12,12 @@
     wierd:weird definetely:definitely definately:definitely necesary:necessary
     neccessary:necessary availabe:available avaliable:available adress:address
     mesage:message sucess:success sucessful:successful sucessfully:successfully
+    isue:issue isues:issues isssue:issue isssues:issues
+    isseu:issue isseus:issues isuse:issue isuses:issues
+    mesages:messages comits:commits committs:commits commment:comment commments:comments
+    acess:access aplication:application aplications:applications suport:support suports:supports
+    conect:connect conected:connected conecting:connecting conections:connections
+    permisions:permissions instaled:installed instaling:installing
     succesful:successful succesfully:successfully possiable:possible plese:please
     improvment:improvement improvments:improvements maintenence:maintenance
     enviroment:environment enviornment:environment enviroments:environments

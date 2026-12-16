@@ -168,7 +168,7 @@ test('real popup, batch correction, undo and synchronized pause without saving t
     await popup.locator('#apply-all').click({ timeout: 5000 });
     assert.equal(await popup.locator('#text').inputValue(), 'This PR fixes the issue in the login flow.');
     await popup.locator('#undo').click();
-    assert.equal(await popup.locator('#text').inputValue(), 'This PR fix teh issue in the login flow.');
+    assert.equal(await popup.locator('#text').inputValue(), 'This PR fix the isue in the login flow.');
     const long = 'This is an example. '.repeat(120);
     await popup.locator('#text').fill(long + 'I fixed teh bug.');
     await popup.locator('#text').fill(long + 'I fixed the bug.');
@@ -394,4 +394,96 @@ test('an active panel is removed during composition and redrawn after the next e
   await visibleTypos(field, 0);
   await field.fill(corrected);
   await page.locator('gramatic-assistant').waitFor({ state: 'detached' });
+});
+
+const issueDraft = 'This PR fixes the isue in the login flow.';
+const issueFixed = 'This PR fixes the issue in the login flow.';
+
+async function openQuickCheck(t, value = issueDraft) {
+  const hash = require('node:crypto').createHash('sha256')
+    .update(require('node:fs').realpathSync(extension)).digest('hex').slice(0, 32);
+  const id = hash.replace(/./g, n => String.fromCharCode(97 + parseInt(n, 16)));
+  const popup = await context.newPage();
+  t.after(() => popup.close());
+  popup.setDefaultTimeout(15000);
+  await popup.goto('chrome-extension://' + id + '/popup.html');
+  const field = popup.locator('#text');
+  const quick = popup.locator('#quick-fix');
+  await field.fill(value);
+  assert.equal(await quick.isVisible(), false);
+  return { popup, field, quick };
+}
+
+// Measure the actual text in Chromium. Never use the underline as the hit target.
+async function issuePoint(field, occurrence = 0) {
+  const browserPage = field.page();
+  const point = await field.evaluate((el, index) => {
+    const start = Array.from(el.value.matchAll(/\bisue\b/g))[index].index;
+    const range = el.createValueRange(start, start + 4);
+    const rect = range.getBoundingClientRect();
+    range.disconnect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, width: rect.width };
+  }, occurrence);
+  await browserPage.waitForFunction(({ x, y, width }) => {
+    const root = document.querySelector('#marks') || document.querySelector('gramatic-assistant')?.shadowRoot;
+    return Array.from(root?.querySelectorAll('[data-gramatic-mark]') ?? []).some(mark => {
+      const box = mark.getBoundingClientRect();
+      return getComputedStyle(mark).pointerEvents === 'none' && mark.checkVisibility() &&
+        Math.abs(box.left + box.width / 2 - x) < 2 && Math.abs(box.width - width) < 3 &&
+        box.top <= y && box.bottom >= y;
+    });
+  }, point);
+  assert.ok(await field.evaluate((el, { x, y }) => document.elementFromPoint(x, y) === el, point));
+  return point;
+}
+
+test('popup hover on isue exposes a clickable issue replacement and Undo restores the mark', async t => {
+  const { popup, field, quick } = await openQuickCheck(t);
+  const { x, y } = await issuePoint(field);
+  await popup.mouse.move(x, y);
+  await quick.waitFor();
+  assert.equal(await quick.getAttribute('aria-label'), 'Apply issue');
+  assert.equal(await field.inputValue(), issueDraft);
+  await quick.hover();
+  await popup.mouse.down();
+  await popup.mouse.up();
+  assert.equal(await field.inputValue(), issueFixed);
+  await quick.waitFor({ state: 'hidden' });
+  await popup.locator('#undo').click();
+  assert.equal(await field.inputValue(), issueDraft);
+  await issuePoint(field);
+});
+
+test('popup click on the second isue keeps the first occurrence intact', async t => {
+  const { popup, field, quick } = await openQuickCheck(t, issueDraft + ' Another isue remains.');
+  const { x, y } = await issuePoint(field, 1);
+  await popup.mouse.click(x, y);
+  await quick.click();
+  assert.equal(await field.inputValue(), issueDraft + ' Another issue remains.');
+  await issuePoint(field);
+});
+
+test('editing the popup clears the open quick fix and its stale underline', async t => {
+  const { popup, field, quick } = await openQuickCheck(t);
+  const { x, y } = await issuePoint(field);
+  await popup.mouse.move(x, y);
+  await quick.waitFor();
+  await field.fill(issueFixed);
+  await popup.locator('#result.clean').waitFor();
+  await quick.waitFor({ state: 'hidden' });
+  assert.equal(await popup.locator('#marks [data-gramatic-mark]').count(), 0);
+  assert.equal(await field.inputValue(), issueFixed);
+});
+
+test('the website content script also offers issue when hovering over isue', async () => {
+  const field = page.locator('#message');
+  await field.fill(issueDraft);
+  const { x, y } = await issuePoint(field);
+  await page.mouse.move(x, y);
+  await apply.waitFor();
+  const panel = page.locator('gramatic-assistant section');
+  assert.equal(await panel.locator('del').textContent(), 'isue');
+  assert.equal(await panel.locator('strong').textContent(), 'issue');
+  await apply.click();
+  assert.equal(await field.inputValue(), issueFixed);
 });

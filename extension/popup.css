@@ -160,3 +160,34 @@ del { color: var(--error); }
 ins { text-decoration: none; color: var(--success); }
 .message { grid-column: 1; color: var(--secondary); font-weight: 400; overflow-wrap: anywhere; }
 .action { grid-row: 1 / 3; grid-column: 2; border-radius: 7px; padding: 5px 9px; }
+
+#marks, #marks i { pointer-events: none; }
+#marks i {
+  position: fixed;
+  border-radius: 2px;
+  background: #e4486317;
+  box-shadow: inset 0 -2px #ed516c;
+}
+#marks i.style { background: #8376fa1a; box-shadow: inset 0 -2px #867bff; }
+#marks i.active { background: #ed516c38; }
+#marks i.active.style { background: #8376fa40; }
+@media (forced-colors: active) {
+  #marks i { border-bottom: 2px solid Mark; }
+}
+#quick-fix {
+  position: fixed;
+  z-index: 1;
+  gap: 9px;
+  max-width: calc(100vw - 16px);
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 16px #13142d33;
+  color: var(--secondary);
+  background: var(--surface);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+#quick-fix:hover { border-color: var(--accent); }
+#quick-fix ins { background: var(--mint); padding: 2px 6px; border-radius: 5px; }

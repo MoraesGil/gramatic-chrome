@@ -1,0 +1,40 @@
+name: Missed correction or false positive
+description: Show a small example that Gramatic should handle differently.
+body:
+  - type: markdown
+    attributes:
+      value: This report is public. Use invented text. Omit private messages, internal links and account details.
+  - type: dropdown
+    id: editor
+    attributes:
+      label: Where did you see it?
+      options:
+        - Quick check
+        - Website text field
+        - Rich text editor
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Original sentence
+      placeholder: This PR fixes the isue in the login flow.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      placeholder: Underline isue and suggest issue.
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What did Gramatic do?
+    validations:
+      required: true
+  - type: input
+    id: control
+    attributes:
+      label: Similar sentence that should remain unchanged

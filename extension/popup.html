@@ -6,6 +6,7 @@
   <title>Gramatic</title>
   <link rel="stylesheet" href="popup.css">
   <script defer src="engine.js"></script>
+  <script defer src="inline.js"></script>
   <script defer src="popup.js"></script>
 </head>
 <body>
@@ -38,7 +39,7 @@
         <span>Copy</span>
       </button>
     </div>
-    <textarea id="text" aria-describedby="hint" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="Type or paste English text…">This PR fix teh issue in the login flow.</textarea>
+    <textarea id="text" aria-describedby="hint" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="Type or paste English text…">This PR fix the isue in the login flow.</textarea>
     <p id="hint">Your text clears when you close this popup.</p>
     <p id="copy-status" role="status"></p>
     <div class="bar">
@@ -47,6 +48,10 @@
     </div>
     <ul id="suggestions" aria-labelledby="result"></ul>
   </main>
+  <div id="marks" aria-hidden="true"></div>
+  <button id="quick-fix" type="button" tabindex="-1" hidden>
+    <del></del><span aria-hidden="true">→</span><ins></ins>
+  </button>
 
   <template id="suggestion">
     <li>

@@ -45,7 +45,7 @@
     return { left, top, right, bottom };
   }
 
-  function paint(layer, field, issues, active, partFor) {
+  function paint(layer, field, issues, active, partFor = () => null) {
     const clip = clipRect(field);
     const boxes = [];
     const fragment = document.createDocumentFragment();
