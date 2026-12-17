@@ -59,7 +59,7 @@
         if (right - left < 1 || bottom - top < rect.height / 2 || rect.height < 2) continue;
         const mark = document.createElement('i');
         mark.dataset.gramaticMark = '';
-        if (issue.rule === 'technical-name' || issue.rule === 'capitalization') mark.classList.add('style');
+        if (issue.rule === 'style' || issue.rule === 'technical-name' || issue.rule === 'capitalization') mark.classList.add('style');
         if (active === issue) mark.classList.add('active');
         Object.assign(mark.style, {
           left: left + 'px', top: top + 'px',

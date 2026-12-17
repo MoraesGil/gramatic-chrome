@@ -94,9 +94,9 @@
         ? "\0".repeat(part.length) : part);
   }
 
-  function check(text) {
-    const results = [];
-    if (typeof text !== "string") return results;
+  // All local passes use the same offsets and exclusions.
+  function* sentences(text) {
+    if (typeof text !== "string") return;
     const limit = 32768;
     let sample = text.slice(0, limit);
     // Avoid suggesting completions for a word cut off by the input limit.
@@ -116,111 +116,126 @@
         const isEnglish = english.test(source);
         if (portuguese.test(source)) continue;
         const offset = line.index + sentence.index;
-        for (const run of source.matchAll(/[\p{L}\d]+(?:['’][\p{L}]+)*(?:[ \t]+[\p{L}\d]+(?:['’][\p{L}]+)*)*/gu)) {
-          const tokens = [...run[0].matchAll(/\S+/g)];
-          const raw = tokens.map(t => t[0]);
-          const lower = raw.map(s => s.toLowerCase().replace(/’/g, "'"));
-          const normalized = lower.map(w => spelling.get(w) || contractions.get(w)?.toLowerCase() || w);
-          for (let i = 0; i < tokens.length; i++) {
-            const w = normalized[i], p = normalized[i-1], prev = normalized[i-2], n = normalized[i+1], next = normalized[i+2];
-            const aux = modals.has(p) || doForms.has(p);
-            const compound = ["pull","merge","unit"].includes(prev);
-            const subject = determiners.has(prev) || compound || /^(PR|API|URLs?|APIs|PRs)$/.test(raw[i-1]);
-            const one = ["it","he","she"].includes(p) || (subject && nouns.has(p));
-            const many = ["you","we","they"].includes(p) || (subject && singular.has(p));
-            let beforeIndex = i - (compound ? 3 : 2);
-            if (determiners.has(normalized[beforeIndex])) beforeIndex--;
-            const before = normalized[beforeIndex];
-            const question = (one || many || p === "i") && (modals.has(before) || doForms.has(before));
-            let replacement, rule, message, last = i;
-            if (/^[A-Z]{2,}$/.test(raw[i]) && !names.has(w) && !["PR","I"].includes(raw[i])) continue;
+        yield {source, offset, isEnglish};
+      }
+    }
+  }
 
-            if (w === n && repeated.has(w)) {
-              last++;
-              replacement = w;
-              rule = "repetition"; message = "Remove the repeated word.";
-            } else if (w === "discuss" && n === "about" && determiners.has(next)) {
-              last++;
-              replacement = "discuss";
-              rule = "usage"; message = "Use a direct object after “discuss”.";
-            } else if (["am","are","is"].includes(w) && n === "agree") {
-              last++;
-              replacement = w === "is" ? "agrees" : "agree";
-              rule = "usage"; message = "Use “agree” as the main verb.";
-            } else if (w === "of" && ["depend","depends","depending","depended"].includes(p)) {
-              replacement = "on";
-              rule = "preposition"; message = "Use “depend on” here.";
-            } else if (w === "of" && ["should","would","could","might","must"].includes(p) && !["course","all"].includes(n)) {
-              replacement = "have";
-              rule = "modal"; message = "Use “have” after this modal verb.";
-            } else if (["a","an"].includes(w) && n && (isEnglish || w === "an") && /^[a-z]+$/.test(n)) {
-              const expected = article(names.get(n) || raw[i+1]);
-              if (expected && expected !== w) {
-                replacement = expected;
-                rule = "article"; message = "Choose the article by the next sound.";
-              }
-            } else if (uncountable.has(w)) {
-              replacement = uncountable.get(w);
-              rule = "uncountable"; message = "This noun usually has no plural form.";
-            } else if ((p === "one" || p === "1") && singular.has(w)) {
-              replacement = singular.get(w);
-              rule = "number"; message = "Use a singular noun after one.";
-            } else if ((numbers.has(p) || /^(?:0|[2-9]|\d{2,})$/.test(p)) && nouns.has(w) && !nouns.has(n) && !singular.has(n)) {
-              replacement = inflect(w);
-              rule = "number"; message = "Use a plural noun for this quantity.";
-            } else if (["this","these"].includes(w) && ((w === "this" && singular.has(n) && ["are","were","have"].includes(next)) || (w === "these" && nouns.has(n) && ["is","was","has"].includes(next)))) {
-              replacement = w === "this" ? "these" : "this";
-              rule = "number"; message = "Match the demonstrative to the noun.";
-            } else if (base.has(w) && (aux || question || (p === "not" && (doForms.has(prev) || modals.has(prev))) || (p === "to" && ["try","want","need","plan","able","trying","going","have","has"].includes(prev)))) {
-              replacement = base.get(w);
-              rule = "base-form"; message = "Use the base form of the verb here.";
-            } else if (participles.has(w) && ["has","have","had","i've","we've","they've","you've","hasn't","haven't"].includes(p)) {
-              replacement = participles.get(w);
-              rule = "participle"; message = "Use the past participle after “have”.";
-            } else if (!question) {
-              if (one && !(w === "were" && ["if","wish"].includes(prev))) {
-                // "The test run" and "an API call" are noun phrases.
-                const likelyVerb = !nouns.has(w) || determiners.has(n) || n === "it" || !subject;
-                replacement = singularForm.get(w) || (verbs.has(w) && likelyVerb ? inflect(w) : undefined);
-              } else if (many || p === "i") {
-                replacement = p === "i" && ["is","are"].includes(w) ? "am"
-                  : p === "i" && w === "was" ? undefined : pluralForm.get(w) || third.get(w);
-              }
-              if (replacement) { rule = "agreement"; message = "Match the verb to its subject."; }
-            }
+  function check(text) {
+    const results = [];
+    for (const {source, offset, isEnglish} of sentences(text)) {
+      for (const run of source.matchAll(/[\p{L}\d]+(?:['’][\p{L}]+)*(?:[ \t]+[\p{L}\d]+(?:['’][\p{L}]+)*)*/gu)) {
+        const tokens = [...run[0].matchAll(/\S+/g)];
+        const raw = tokens.map(t => t[0]);
+        const lower = raw.map(s => s.toLowerCase().replace(/’/g, "'"));
+        const normalized = lower.map(w => spelling.get(w) || contractions.get(w)?.toLowerCase() || w);
+        for (let i = 0; i < tokens.length; i++) {
+          const w = normalized[i], p = normalized[i-1], prev = normalized[i-2], n = normalized[i+1], next = normalized[i+2];
+          const aux = modals.has(p) || doForms.has(p);
+          const compound = ["pull","merge","unit"].includes(prev);
+          const qualified = /^(?:new|old|current|previous|latest|first|last|second|next|existing|original|updated|remote|local|public|private|main|production|staging|optional|missing|invalid|valid)$/.test(prev) && determiners.has(normalized[i-3]);
+          const subject = determiners.has(prev) || qualified || compound || /^(PR|API|URLs?|APIs|PRs)$/.test(raw[i-1]);
+          const joined = normalized[i - (compound || qualified ? 4 : 3)] === "and";
+          const one = ["it","he","she"].includes(p) || (subject && nouns.has(p) && !joined);
+          const many = ["you","we","they"].includes(p) || (subject && singular.has(p));
+          let beforeIndex = i - (compound || qualified ? 3 : 2);
+          if (determiners.has(normalized[beforeIndex])) beforeIndex--;
+          const before = normalized[beforeIndex];
+          const question = (one || many || p === "i") && (modals.has(before) || doForms.has(before));
+          let replacement, rule, message, last = i;
+          if (/^[A-Z]{2,}$/.test(raw[i]) && !names.has(w) && !["PR","I"].includes(raw[i])) continue;
 
-            if (!replacement && spelling.has(lower[i])) {
-              replacement = w;
-              rule = "spelling"; message = "Check the spelling of this word.";
+          if (w === n && repeated.has(w)) {
+            last++;
+            replacement = w;
+            rule = "repetition"; message = "Remove the repeated word.";
+          } else if (w === "discuss" && n === "about" && determiners.has(next)) {
+            last++;
+            replacement = "discuss";
+            rule = "usage"; message = "Use a direct object after “discuss”.";
+          } else if (["am","are","is"].includes(w) && n === "agree") {
+            last++;
+            replacement = w === "is" ? "agrees" : "agree";
+            rule = "usage"; message = "Use “agree” as the main verb.";
+          } else if (w === "of" && ["depend","depends","depending","depended"].includes(p)) {
+            replacement = "on";
+            rule = "preposition"; message = "Use “depend on” here.";
+          } else if (w === "of" && ["should","would","could","might","must"].includes(p) && !["course","all"].includes(n)) {
+            replacement = "have";
+            rule = "modal"; message = "Use “have” after this modal verb.";
+          } else if (["a","an"].includes(w) && n && (isEnglish || w === "an") && /^[a-z]+$/.test(n)) {
+            const expected = article(names.get(n) || raw[i+1]);
+            if (expected && expected !== w) {
+              replacement = expected;
+              rule = "article"; message = "Choose the article by the next sound.";
             }
-            if (!replacement && contractions.has(lower[i])) {
-              replacement = contractions.get(lower[i]);
-              rule = "contraction"; message = "Add the missing apostrophe.";
+          } else if (uncountable.has(w)) {
+            replacement = uncountable.get(w);
+            rule = "uncountable"; message = "This noun usually has no plural form.";
+          } else if ((p === "one" || p === "1") && singular.has(w)) {
+            replacement = singular.get(w);
+            rule = "number"; message = "Use a singular noun after one.";
+          } else if ((numbers.has(p) || /^(?:0|[2-9]|\d{2,})$/.test(p)) && nouns.has(w) && !nouns.has(n) && !singular.has(n) &&
+              !/^(?:cases?|scenarios?|suites?|attempts?|entries|types?|modes?|instances?|names?|times?|values?|paths?|cycles?|checks?|jobs?|steps?|schedules?|calls?|points?|targets?|plans?|runs?)$/.test(n)) {
+            replacement = inflect(w);
+            rule = "number"; message = "Use a plural noun for this quantity.";
+          } else if (["this","these"].includes(w) && ((w === "this" && singular.has(n) && ["are","were","have"].includes(next)) || (w === "these" && nouns.has(n) && ["is","was","has"].includes(next)))) {
+            replacement = w === "this" ? "these" : "this";
+            rule = "number"; message = "Match the demonstrative to the noun.";
+          } else if (base.has(w) && (aux || question || (p === "not" && (doForms.has(prev) || modals.has(prev))) || (p === "to" && ["try","want","need","plan","able","trying","going","have","has"].includes(prev)))) {
+            replacement = base.get(w);
+            rule = "base-form"; message = "Use the base form of the verb here.";
+          } else if (participles.has(w) && ["has","have","had","i've","we've","they've","you've","hasn't","haven't"].includes(p)) {
+            replacement = participles.get(w);
+            rule = "participle"; message = "Use the past participle after “have”.";
+          } else if (["is","are","was","were","has","have"].includes(w) && prev === "of" &&
+              ["list","number","set","group","pair","collection"].includes(normalized[i-3]) &&
+              /^(?:the|this|that|our|my|your)$/.test(normalized[i-4]) && singularForm.has(w)) {
+            replacement = singularForm.get(w);
+            rule = "agreement"; message = "Match the verb to the singular group.";
+          } else if (!question) {
+            if (one && !(w === "were" && ["if","wish"].includes(prev))) {
+              // "The test run" and "an API call" are noun phrases.
+              const likelyVerb = !nouns.has(w) || determiners.has(n) || n === "it" || !subject;
+              replacement = singularForm.get(w) || (verbs.has(w) && likelyVerb ? inflect(w) : undefined);
+            } else if (many || p === "i") {
+              replacement = p === "i" && ["is","are"].includes(w) ? "am"
+                : p === "i" && w === "was" ? undefined : pluralForm.get(w) || third.get(w);
             }
-            if (!replacement && names.has(w) && isEnglish && !(w === "java" && prev === "cup" && p === "of")) {
-              replacement = names.get(w);
-              rule = "technical-name"; message = "Use the standard capitalization.";
-            }
-            const first = !i && isEnglish && !source.slice(0, run.index).trim();
-            let value = replacement || raw[i];
-            if (/^i(?:['’](?:m|ve|ll|d))?$/i.test(value) ||
-                ((first || (replacement && /^[A-Z]/.test(raw[i]))) && !names.has(w))) {
-              value = value[0].toUpperCase() + value.slice(1);
-            }
-            const start = offset + run.index + tokens[i].index;
-            const end = offset + run.index + tokens[last].index + raw[last].length;
-            const original = text.slice(start, end);
-            if (value !== original) {
-              results.push({start, end, original, replacement: value, message: message || "Use a capital letter here.", rule: rule || "capitalization"});
-              if (results.length === 64) return results;
-            }
-            i = last;
+            if (replacement) { rule = "agreement"; message = "Match the verb to its subject."; }
           }
+
+          if (!replacement && spelling.has(lower[i])) {
+            replacement = w;
+            rule = "spelling"; message = "Check the spelling of this word.";
+          }
+          if (!replacement && contractions.has(lower[i])) {
+            replacement = contractions.get(lower[i]);
+            rule = "contraction"; message = "Add the missing apostrophe.";
+          }
+          if (!replacement && names.has(w) && isEnglish && !(w === "java" && prev === "cup" && p === "of")) {
+            replacement = names.get(w);
+            rule = "technical-name"; message = "Use the standard capitalization.";
+          }
+          const first = !i && isEnglish && !source.slice(0, run.index).trim();
+          let value = replacement || raw[i];
+          if (/^i(?:['’](?:m|ve|ll|d))?$/i.test(value) ||
+              ((first || (replacement && /^[A-Z]/.test(raw[i]))) && !names.has(w))) {
+            value = value[0].toUpperCase() + value.slice(1);
+          }
+          const start = offset + run.index + tokens[i].index;
+          const end = offset + run.index + tokens[last].index + raw[last].length;
+          const original = text.slice(start, end);
+          if (value !== original) {
+            results.push({start, end, original, replacement: value, message: message || "Use a capital letter here.", rule: rule || "capitalization"});
+            if (results.length === 64) return results;
+          }
+          i = last;
         }
       }
     }
     return results;
   }
 
-  globalThis.Gramatic = {check};
+  globalThis.Gramatic = {check, sentences};
 })();

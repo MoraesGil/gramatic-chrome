@@ -10,7 +10,7 @@
   ].join(',');
   const sensitive = /password|passwd|passcode|pin\b|secret|token|api[-_ ]?key|auth[-_ ]?code|one[-_ ]?time|otp\b|cc-|credit[-_ ]?card|card[-_ ]?(no|number|holder)|cvc|cvv|username|email|iban|routing[-_ ]?number|social[-_ ]?security/i;
   const maxLength = 32768;
-  let enabled = false;
+  let enabled = false, revision = 0;
   let field, timer, host, shadow, frame, resize;
   let snapshot = '', parts, issues = [], active, composing = false;
   let layer, ui, boxes = [], hoverTimer, leaveTimer, pending, pinned, anchor;
@@ -61,6 +61,7 @@
   const locate = (parts, issue) => parts.find(p => issue.start >= p.start && issue.end <= p.end);
 
   function close() {
+    revision++;
     clearTimeout(timer);
     cancelAnimationFrame(frame);
     resize?.disconnect();
@@ -302,17 +303,42 @@
     render();
   }
 
-  function check(open) {
-    if (!enabled || composing || !eligible(field) || document.activeElement !== field) return close();
-    const current = read(field);
+  async function check(open) {
+    const el = field;
+    if (!enabled || composing || !eligible(el) || document.activeElement !== el) return close();
+    const current = read(el);
     if (!current?.text.trim()) return close();
-    parts = current.parts;
-    snapshot = current.text;
-    issues = Gramatic.check(snapshot);
-    if (current.parts) issues = issues.filter(issue => locate(current.parts, issue));
+    const id = ++revision;
+    let next;
+    let status = '';
+    try {
+      next = await Gramatic.review(current.text, {deep: open && current.text.length <= 4096});
+      if (open && current.text.length > 4096) status = 'Quick check only. Deep check supports up to 4,096 characters.';
+    } catch {
+      if (id !== revision) return;
+      next = await Gramatic.review(current.text);
+      status = 'Deep check unavailable. Showing quick results.';
+    }
+    if (id !== revision || field !== el || document.activeElement !== el ||
+        !enabled || composing || !eligible(el)) return;
+    const live = read(el);
+    if (!live || live.text !== current.text) return close();
+    parts = live.parts;
+    snapshot = live.text;
+    issues = parts ? next.filter(issue => locate(parts, issue)) : next;
     active = open ? issues[0] : null;
     pinned = open;
+    if (open && !issues.length) {
+      if (!host) mount();
+      const info = element('section', status || 'No issues found by local checks.');
+      info.setAttribute('role', 'status');
+      ui.replaceChildren(info);
+      position();
+      timer = setTimeout(close, 2600);
+      return;
+    }
     render(open);
+    if (status && ui) ui.querySelector('section')?.append(element('p', status));
   }
 
   function schedule(el) {
@@ -361,7 +387,15 @@
     schedule(document.activeElement);
   }
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.enabled) setEnabled(changes.enabled.newValue);
+    if (area !== 'local') return;
+    if (changes.enabled) setEnabled(changes.enabled.newValue);
+    else if (enabled && (changes.tone || changes.siteTones || changes.personalWords)) schedule(document.activeElement);
+  });
+  chrome.runtime.onMessage.addListener((request, sender, respond) => {
+    if (request?.type === 'gramatic:site' && sender.id === chrome.runtime.id &&
+        sender.url === chrome.runtime.getURL('popup.html') && window === window.top && enabled) {
+      respond({site: location.hostname});
+    }
   });
   chrome.storage.local.get({ enabled: false }).then(({ enabled }) => setEnabled(enabled)).catch(() => setEnabled(false));
 })();

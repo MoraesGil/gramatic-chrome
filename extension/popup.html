@@ -7,11 +7,13 @@
   <link rel="stylesheet" href="popup.css">
   <script defer src="engine.js"></script>
   <script defer src="inline.js"></script>
+  <script defer src="client.js"></script>
+  <script defer src="proofreader.js"></script>
   <script defer src="popup.js"></script>
 </head>
 <body>
   <header>
-    <img src="icons/icon128.png" width="34" height="34" alt="">
+    <img src="icons/icon128.png" width="32" height="32" alt="">
     <h1>Gramatic</h1>
     <span class="privacy">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>
@@ -22,7 +24,8 @@
   <section class="web" id="welcome" aria-labelledby="welcome-title" hidden>
     <h2 id="welcome-title">Where should Gramatic check your English?</h2>
     <p>Quick check reviews text you type or paste here. Website checking also reads the active text field, including messages, and its labels to find mistakes and skip sensitive fields.</p>
-    <p>Checks run on this device. Gramatic sends no text and saves only your choice. Websites can still see their own fields.</p>
+    <p>Checks run on this device. Gramatic sends no text and never saves drafts. Websites can still see their own fields.</p>
+    <p>Gramatic saves only your choice, default tone, words you add and any site names and tones you choose to remember.</p>
     <button type="button" id="allow-web">Enable website checks and Quick check</button>
     <button type="button" id="quick-only">Use Quick check only</button>
   </section>
@@ -32,8 +35,24 @@
       Check text on websites
       <input type="checkbox" role="switch" id="enabled" aria-describedby="shortcut scope" disabled>
     </label>
-    <p id="shortcut">Open suggestions in a text field with <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>G</kbd></p>
+    <p id="shortcut">Run a deep check in a text field with <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>G</kbd></p>
     <p id="scope" hidden>Turn on to check active website fields, including messages, and their labels on this device. Gramatic sends no text.</p>
+    <div class="tones">
+      <label for="tone">Default tone</label>
+      <select id="tone" aria-describedby="tone-example">
+        <option value="casual">Casual</option>
+        <option value="work" selected>Work</option>
+        <option value="polished">Polished</option>
+      </select>
+      <label for="site-tone" id="site-label" hidden>On <span id="site-name"></span></label>
+      <select id="site-tone" hidden>
+        <option value="">Use default</option>
+        <option value="casual">Casual</option>
+        <option value="work">Work</option>
+        <option value="polished">Polished</option>
+      </select>
+    </div>
+    <p id="tone-example"></p>
   </section>
 
   <main hidden>
@@ -52,9 +71,23 @@
     <p id="copy-status" role="status"></p>
     <div class="bar">
       <h2 id="result" role="status"></h2>
+      <button id="deep-check" title="Check grammar and style locally with Harper" disabled>Deep check</button>
+      <button id="proofread" title="Run Chrome’s on-device Proofreader on this draft" hidden disabled>Proofread</button>
       <button id="apply-all" hidden>Apply all</button>
     </div>
+    <p id="review-note" role="status"></p>
     <ul id="suggestions" aria-labelledby="result"></ul>
+
+    <details id="dictionary">
+      <summary>Personal dictionary <span id="word-count"></span></summary>
+      <p id="word-hint">Skip spelling suggestions for these words on this device.</p>
+      <form id="word-form">
+        <input type="text" id="personal-word" aria-label="New dictionary word" aria-describedby="word-hint" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="Enter a word" required>
+        <button id="add-word" type="submit">Add word</button>
+      </form>
+      <p id="word-status" role="status"></p>
+      <ul id="personal-words" aria-label="Saved words"></ul>
+    </details>
   </main>
   <div id="marks" aria-hidden="true"></div>
   <button id="quick-fix" type="button" tabindex="-1" hidden>
@@ -63,15 +96,16 @@
 
   <template id="suggestion">
     <li>
-      <button>
+      <button class="apply">
         <span class="change">
           <del></del>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
           <ins></ins>
         </span>
         <span class="action">Apply</span>
-        <span class="message"></span>
       </button>
+      <span class="message"></span>
+      <button class="add-word" type="button" hidden>Add word</button>
     </li>
   </template>
 </body>

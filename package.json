@@ -1,11 +1,17 @@
 {
   "name": "gramatic-chrome",
-  "version": "0.2.3-beta.1",
+  "version": "0.3.0-beta.1",
   "private": true,
   "scripts": {
     "test": "node --test test/*.test.cjs",
     "test:browser": "node --test test/browser.cjs",
+    "vendor": "node scripts/lexicon.cjs && node scripts/harper.cjs",
     "build": "node scripts/package.cjs"
   },
-  "devDependencies": { "playwright": "1.66.0" }
+  "devDependencies": {
+    "dictionary-en": "4.0.0",
+    "esbuild": "0.28.2",
+    "harper.js": "3.2.0",
+    "playwright": "1.66.0"
+  }
 }

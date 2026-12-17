@@ -571,3 +571,105 @@ test('Quick only keeps websites off until opt-in and disabling removes existing 
   await page.locator('gramatic-assistant').waitFor({ state: 'detached' });
   await expectWebsiteOff(field);
 });
+
+async function betaPopup(t) {
+  const popup = await openPopup();
+  await popup.evaluate(() => chrome.storage.local.set({enabled: true}));
+  t.after(async () => {
+    await popup.evaluate(() => chrome.storage.local.remove(['tone', 'siteTones', 'personalWords']));
+    await popup.close();
+  });
+  await popup.locator('#text').waitFor();
+  return popup;
+}
+
+test('v0.3 the three tones rewrite a PR request and persist without its text', async t => {
+  const popup = await betaPopup(t);
+  assert.equal(await popup.locator('#tone').inputValue(), 'work');
+  await popup.fill('#text', 'Please review this PR.');
+  for (const [tone, expected] of [['work', 'Could you review this PR?'], ['casual', 'Can you review this PR?'],
+    ['polished', 'Could you please review this PR?']]) {
+    await popup.selectOption('#tone', tone);
+    await popup.waitForFunction(str => document.querySelector('#suggestions ins')?.textContent === str, expected);
+    await popup.locator('#suggestions .apply').first().click();
+    assert.equal(await popup.inputValue('#text'), expected);
+    await popup.click('#undo');
+  }
+  await popup.reload();
+  await popup.locator('#tone').waitFor();
+  assert.equal(await popup.inputValue('#tone'), 'polished');
+  assert.deepEqual(await popup.evaluate(() => chrome.storage.local.get(null)), {enabled: true, tone: 'polished'});
+});
+
+test('v0.3 a site override survives reload and can revert to the default', async t => {
+  const popup = await betaPopup(t);
+  // When the toolbar popup opens, the website remains the active tab.
+  await page.bringToFront();
+  await popup.reload();
+  await popup.locator('#site-tone').waitFor();
+  assert.equal(await popup.textContent('#site-name'), 'example.test');
+  await popup.selectOption('#site-tone','casual');
+  await popup.waitForFunction(async () => (await chrome.storage.local.get('siteTones')).siteTones?.['example.test'] === 'casual');
+  await page.reload();
+  const field = page.locator('#message');
+  await field.fill('Please review this PR.');
+  await review.click();
+  await apply.click();
+  assert.equal(await field.inputValue(), 'Can you review this PR?');
+  await popup.selectOption('#site-tone','');
+  await popup.waitForFunction(async () => !(await chrome.storage.local.get('siteTones')).siteTones?.['example.test']);
+  await field.fill('Please review this PR.');
+  await review.click();
+  await apply.click();
+  assert.equal(await field.inputValue(), 'Could you review this PR?');
+});
+
+test('v0.3 dictionary works on sites and in popup and honors the exact word the user saved', async t => {
+  const popup = await betaPopup(t);
+  const sample = 'Please review the deploymnet.';
+  await popup.fill('#text', sample);
+  await popup.locator('#suggestions .add-word').click();
+  await popup.locator('#result.clean').waitFor();
+  assert.deepEqual(await popup.evaluate(() => chrome.storage.local.get(null)), {enabled: true,personalWords: ['deploymnet']});
+  const field = page.locator('#message');
+  await field.fill(sample);
+  await assert.rejects(review.waitFor({timeout:800}), errors.TimeoutError);
+  await popup.locator('#dictionary summary').click();
+  await popup.locator('#personal-words button').click();
+  await review.click();
+  await apply.click();
+  assert.equal(await field.inputValue(), 'Please review the deployment.');
+  await popup.fill('#personal-word','bad phrase!');
+  await popup.locator('#add-word').click();
+  assert.deepEqual(await popup.evaluate(async () => (await chrome.storage.local.get('personalWords')).personalWords), []);
+});
+
+test('v0.3 packaged Harper checks a real word confusion offline on request', async t => {
+  const popup = await betaPopup(t);
+  const sample = 'The fix should not effect other services.';
+  const good = 'The fix should not affect other services.';
+  await popup.fill('#text',sample);
+  await popup.locator('#result.clean').waitFor();
+  await popup.click('#deep-check');
+  await popup.waitForFunction(() => !document.querySelector('#deep-check').disabled);
+  assert.equal(await popup.textContent('#review-note'), 'Deep check complete.');
+  await popup.locator('#suggestions .apply').first().click();
+  assert.equal(await popup.inputValue('#text'),good);
+  const field = page.locator('#message');
+  await field.fill(sample);
+  await field.press('Alt+Shift+KeyG');
+  await apply.click();
+  assert.equal(await field.inputValue(), good);
+});
+
+test('v0.3 an in-flight reply cannot update a changed or paused editor', async t => {
+  const popup = await betaPopup(t);
+  const field = page.locator('#message');
+  await field.fill('There is a deploymnet problem.');
+  await field.press('Alt+Shift+KeyG');
+  await field.fill('The release is ready.');
+  await popup.uncheck('#enabled');
+  await assert.rejects(review.waitFor({ timeout: 800 }), errors.TimeoutError);
+  assert.equal(await field.inputValue(),'The release is ready.');
+  await popup.check('#enabled');
+});

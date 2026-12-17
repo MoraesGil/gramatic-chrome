@@ -117,68 +117,186 @@
     render();
   });
 
-  function invalidate() {
-    hideFix();
-    clearTimeout(checkTimer);
-    issues = boxes = [];
-    marks.replaceChildren();
-    list.replaceChildren();
-    byId('apply-all').hidden = byId('undo').hidden = byId('example').hidden = true;
-    byId('clear').hidden = copy.hidden = false;
-    result.classList.remove('clean');
-    result.textContent = 'Checking…';
-  }
-
-  // A missing setting means no choice yet. Do not check drafts or fields until then.
   const welcome = byId('welcome');
   const siteSetting = byId('site-setting');
   const main = document.querySelector('main');
   const allow = byId('allow-web');
   const quickOnly = byId('quick-only');
+  const tone = byId('tone');
+  const siteTone = byId('site-tone');
+  const dictionary = byId('dictionary');
+  const wordInput = byId('personal-word');
+  const wordStatus = byId('word-status');
+  const deep = byId('deep-check');
+  const proofread = byId('proofread');
+  const note = byId('review-note');
+  const examples = {
+    casual: 'Can you review this PR?',
+    work: 'Could you review this PR?',
+    polished: 'Could you please review this PR?',
+  };
+  const wordLimit = 500;
+  const deepLimit = 4096;
+  let choice, site, siteRequest = 0, siteTones = {}, defaultTone = 'work', personalWords = [];
+  let revision = 0, listScroll = 0;
 
-  function showSetting(value) {
-    const chosen = typeof value === 'boolean';
-    const starting = main.hidden && chosen;
+  function showTones() {
+    tone.value = defaultTone;
+    byId('tone-example').textContent = 'Quick check · “' + examples[defaultTone] + '”';
+    byId('site-label').hidden = siteTone.hidden = !site;
+    byId('site-name').textContent = site || '';
+    byId('site-label').title = site || '';
+    siteTone.value = site && Object.hasOwn(examples, siteTones[site]) ? siteTones[site] : '';
+  }
+
+  // Only ask the active tab’s top frame for its hostname. Other frames may have a different tone.
+  async function findSite() {
+    const request = ++siteRequest;
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab || request !== siteRequest) return;
+      const reply = await chrome.tabs.sendMessage(tab.id, { type: 'gramatic:site' }, { frameId: 0 });
+      if (request !== siteRequest || !reply?.site || typeof reply.site !== 'string' ||
+          new URL('https://' + reply.site).hostname !== reply.site) return;
+      site = reply.site;
+      showTones();
+      reposition();
+    } catch {
+      // Browser pages and tabs without the content script still support Quick check.
+    }
+  }
+
+  function normalizeWord(value) {
+    if (typeof value !== 'string') return '';
+    const word = value.trim().toLowerCase().replace(/’/g, "'");
+    return word.length >= 2 && word.length <= 48 && /^[a-z]+(?:['-][a-z]+)*$/.test(word) ? word : '';
+  }
+
+  function showWords() {
+    const saved = byId('personal-words');
+    byId('word-count').textContent = personalWords.length + ' / ' + wordLimit;
+    saved.replaceChildren();
+    for (const word of personalWords) {
+      const item = document.createElement('li');
+      const remove = document.createElement('button');
+      remove.textContent = word;
+      remove.type = 'button';
+      remove.title = 'Remove ' + word;
+      remove.setAttribute('aria-label', remove.title);
+      remove.onclick = () => saveWords(personalWords.filter(entry => entry !== word), 'Word removed.');
+      item.append(remove);
+      saved.append(item);
+    }
+  }
+
+  // No consent key means no checks. A saved false allows the popup but never website checks.
+  function showSettings(values) {
+    const starting = main.hidden;
+    const wasEnabled = choice;
+    const oldTone = defaultTone;
+    if ('enabled' in values) choice = values.enabled;
+    if ('tone' in values) {
+      defaultTone = typeof values.tone === 'string' && Object.hasOwn(examples, values.tone) ? values.tone : 'work';
+    }
+    if ('siteTones' in values) {
+      const sites = values.siteTones;
+      siteTones = sites && typeof sites === 'object' && !Array.isArray(sites) ? sites : {};
+    }
+    if ('personalWords' in values) {
+      const words = Array.isArray(values.personalWords) ? values.personalWords : [];
+      personalWords = [...new Set(words.map(normalizeWord).filter(Boolean))].slice(0, wordLimit);
+    }
+    const chosen = typeof choice === 'boolean';
     main.hidden = siteSetting.hidden = !chosen;
     welcome.hidden = chosen;
-    storageError.hidden = true;
-    enabled.checked = value === true;
+    enabled.checked = choice === true;
     enabled.disabled = !chosen;
     byId('shortcut').hidden = !enabled.checked;
     byId('scope').hidden = enabled.checked;
+    if (!enabled.checked) {
+      siteRequest++;
+      site = null;
+    } else if (wasEnabled !== true) {
+      findSite();
+    }
+    showTones();
     if (!chosen) {
       invalidate();
+      composing = false;
       previous = null;
       text.value = text.defaultValue;
-      snapshot = '';
-    } else if (starting) {
-      render();
+      dictionary.open = false;
+      wordInput.value = wordStatus.textContent = '';
+      byId('personal-words').replaceChildren();
+      proofread.hidden = true;
+      return;
     }
+    if (starting && Gramatic.canProofread) {
+      Gramatic.canProofread().then(available => {
+        proofread.hidden = main.hidden || !available;
+      }).catch(() => { proofread.hidden = true; });
+    }
+    if (starting || 'personalWords' in values) showWords();
+    if (starting || oldTone !== defaultTone || 'personalWords' in values) render();
+    else reposition();
   }
 
-  async function saveChoice(value) {
-    enabled.disabled = allow.disabled = quickOnly.disabled = true;
+  async function save(values, controls) {
+    storageError.hidden = true;
+    for (const control of controls) control.disabled = true;
     try {
-      await chrome.storage.local.set({ enabled: value });
-      showSetting(value);
+      await chrome.storage.local.set(values);
+      return true;
     } catch {
-      enabled.checked = !value;
+      showSettings({});
       storageError.textContent = 'Could not save your choice. Try again.';
       storageError.hidden = false;
+      reposition();
+      return false;
     } finally {
-      enabled.disabled = main.hidden;
-      allow.disabled = quickOnly.disabled = false;
+      for (const control of controls) control.disabled = control === enabled && main.hidden;
     }
   }
 
+  const saveChoice = value => save({ enabled: value }, [allow, quickOnly, enabled]);
   allow.onclick = () => saveChoice(true);
   quickOnly.onclick = () => saveChoice(false);
   enabled.onchange = () => saveChoice(enabled.checked);
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.enabled) showSetting(changes.enabled.newValue);
-  });
-  chrome.storage.local.get('enabled').then(settings => showSetting(settings.enabled))
-    .catch(() => showSetting(undefined));
+  tone.onchange = () => save({ tone: tone.value }, [tone]);
+  siteTone.onchange = () => {
+    if (!site || !choice) return;
+    const updated = { ...siteTones, [site]: siteTone.value };
+    if (!siteTone.value) delete updated[site];
+    save({ siteTones: updated }, [siteTone]);
+  };
+
+  async function saveWords(words, message) {
+    if (main.hidden || byId('add-word').disabled) return;
+    const saved = await save({ personalWords: words }, [byId('add-word')]);
+    if (saved && !main.hidden) {
+      wordStatus.classList.remove('error');
+      wordStatus.textContent = message;
+      if (dictionary.open) wordInput.focus({ preventScroll: true });
+    }
+    return saved;
+  }
+
+  function addWord(value) {
+    const word = normalizeWord(value);
+    if (!word) wordStatus.textContent = 'Use 2–48 letters. Apostrophes and hyphens can go between letters.';
+    else if (personalWords.includes(word)) wordStatus.textContent = 'This word is already in your dictionary.';
+    else if (personalWords.length >= wordLimit) wordStatus.textContent = 'Remove a word before adding another.';
+    else return saveWords([...personalWords, word].sort(), 'Word added.');
+    dictionary.open = true;
+    wordStatus.classList.add('error');
+    wordInput.focus();
+  }
+
+  byId('word-form').onsubmit = async event => {
+    event.preventDefault();
+    const value = wordInput.value;
+    if (await addWord(value) && value === wordInput.value) wordInput.value = '';
+  };
 
   function update(value, undo = false) {
     previous = undo ? null : text.value;
@@ -203,30 +321,33 @@
     return value.trim() ? value : value.length === 1 ? 'Space' : 'Spaces';
   }
 
-  function render(preserveScroll = false) {
-    clearTimeout(checkTimer);
+  function invalidate() {
+    revision++;
     hideFix();
-    const scroll = preserveScroll ? list.scrollTop : 0;
-    const value = text.value;
-    byId('clear').hidden = copy.hidden = !value;
-    byId('example').hidden = !!value;
-    byId('undo').hidden = previous === null;
-    copyLabel.textContent = 'Copy';
-    byId('copy-status').textContent = '';
+    clearTimeout(checkTimer);
+    snapshot = null;
+    issues = boxes = [];
+    marks.replaceChildren();
+    list.replaceChildren();
+    byId('apply-all').hidden = byId('undo').hidden = byId('example').hidden = true;
+    byId('apply-all').onclick = null;
+    deep.disabled = proofread.disabled = true;
+    result.classList.remove('clean');
+    result.textContent = 'Checking…';
+    note.textContent = '';
+  }
 
-    const tooLong = value.length > 32768;
-    const edits = tooLong ? [] : globalThis.Gramatic.check(value);
+  function showResults(value, edits, scroll) {
+    hideFix();
     snapshot = value;
     issues = edits;
     const count = edits.length;
-    result.classList.toggle('clean', !count && !tooLong && !!value.trim());
-    if (tooLong) result.textContent = 'Use up to 32,768 characters for a check.';
-    else if (!value.trim()) result.textContent = 'Type in English to get suggestions.';
-    else if (!count) result.textContent = 'No issues found by local rules.';
-    else result.textContent = count === 1 ? '1 suggestion' : count + ' suggestions';
-
+    result.classList.toggle('clean', !count);
+    result.textContent = count ? (count === 1 ? '1 suggestion' : count + ' suggestions') : 'No issues found.';
     byId('apply-all').hidden = count < 2;
     byId('apply-all').onclick = () => apply(edits);
+    deep.disabled = proofread.disabled = value.length > deepLimit;
+    if (deep.disabled) note.textContent = 'Extra checks accept up to 4,096 characters.';
     list.replaceChildren();
 
     for (const edit of edits) {
@@ -236,21 +357,85 @@
       item.querySelector('del').textContent = before;
       item.querySelector('ins').textContent = after;
       item.querySelector('.message').textContent = edit.message;
-      const button = item.querySelector('button');
+      const button = item.querySelector('.apply');
       button.setAttribute('aria-label', 'Apply change from ' + before + ' to ' + after + '. ' + edit.message);
       button.onclick = () => apply([edit]);
+      if (edit.rule === 'spelling' && normalizeWord(edit.original)) {
+        const add = item.querySelector('.add-word');
+        add.hidden = false;
+        add.title = 'Add ' + edit.original + ' to your personal dictionary';
+        add.setAttribute('aria-label', add.title);
+        add.onclick = () => {
+          if (snapshot === text.value && issues.includes(edit)) addWord(edit.original);
+        };
+      }
       list.append(item);
     }
     list.scrollTop = scroll;
     paint();
   }
 
+  const current = (id, value) => id === revision && !main.hidden && !composing && text.value === value;
+
+  function render(typing = false) {
+    if (!typing) listScroll = 0;
+    else if (list.children.length) listScroll = list.scrollTop;
+    invalidate();
+    if (main.hidden || composing) return;
+    const value = text.value;
+    byId('clear').hidden = copy.hidden = !value;
+    byId('example').hidden = !!value;
+    byId('undo').hidden = previous === null;
+    copyLabel.textContent = 'Copy';
+    byId('copy-status').textContent = '';
+    if (value.length > 32768) {
+      result.textContent = 'Use up to 32,768 characters for a check.';
+      return;
+    }
+    if (!value.trim()) {
+      result.textContent = 'Type in English to get suggestions.';
+      return;
+    }
+    const id = revision;
+    checkTimer = setTimeout(async () => {
+      if (!current(id, value)) return;
+      try {
+        const edits = await Gramatic.review(value, { tone: defaultTone, personalWords });
+        if (current(id, value)) showResults(value, edits, listScroll);
+      } catch {
+        if (current(id, value)) result.textContent = 'Check unavailable. Try again.';
+      }
+    }, typing ? (value.length > 2000 ? 200 : 110) : 0);
+  }
+
+  // More expensive checks run only from their buttons. Existing suggestions remain usable.
+  async function extraCheck(button) {
+    const value = snapshot;
+    const id = revision;
+    if (button.hidden || button.disabled || !current(id, value)) return;
+    deep.disabled = proofread.disabled = true;
+    note.textContent = button === deep ? 'Running a deep check…' : 'Proofreading on this device…';
+    try {
+      const extra = button === deep
+        ? await Gramatic.review(value, { tone: defaultTone, personalWords, deep: true })
+        : await Gramatic.proofread(value);
+      if (!current(id, value)) return;
+      note.textContent = button === deep ? 'Deep check complete.' : 'Proofreading complete.';
+      const accepted = edit => personalWords.includes(normalizeWord(edit.original));
+      const additions = button === deep ? extra : extra.filter(edit => !accepted(edit));
+      showResults(value, Gramatic.merge(value, issues, additions), list.scrollTop);
+    } catch {
+      if (!current(id, value)) return;
+      note.textContent = button.textContent + ' unavailable. Quick check is still active.';
+      deep.disabled = proofread.disabled = false;
+    }
+  }
+
+  deep.onclick = () => extraCheck(deep);
+  proofread.onclick = () => extraCheck(proofread);
   text.addEventListener('input', () => {
     previous = null;
-    if (composing) return;
-    if (text.value.length <= 2000 || text.value.length > 32768) return render(true);
-    invalidate();
-    checkTimer = setTimeout(render, 200);
+    if (!composing) render(true);
   });
   byId('clear').onclick = () => update('');
   byId('example').onclick = () => update(text.defaultValue);
@@ -266,4 +451,13 @@
       byId('copy-status').textContent = 'Copy the selected text with Ctrl+C or ⌘C.';
     }
   };
+
+  const keys = ['enabled', 'tone', 'siteTones', 'personalWords'];
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    const values = {};
+    for (const key of keys) if (changes[key]) values[key] = changes[key].newValue;
+    showSettings(values);
+  });
+  chrome.storage.local.get(keys).then(showSettings).catch(() => showSettings({ enabled: undefined }));
 })();

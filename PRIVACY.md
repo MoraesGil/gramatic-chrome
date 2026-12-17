@@ -1,8 +1,8 @@
 # Gramatic privacy policy
 
-Effective December 16, 2026 · Gramatic BETA for Chrome
+Effective December 17, 2026 · Gramatic BETA for Chrome
 
-Gramatic checks English spelling, grammar and technical names in the browser. It works without an account. The extension does not send your text to the developer, a language model, analytics services or any other recipient.
+Gramatic checks English spelling, grammar, tone and technical names in the browser. It works without an account. The extension does not send your text to the developer, analytics services or any remote recipient.
 
 ## What the extension uses
 
@@ -10,9 +10,11 @@ Gramatic checks English spelling, grammar and technical names in the browser. It
 | --- | --- | --- |
 | Text in the focused, supported field, or text entered in Quick check | Find possible errors, show suggestions and apply edits you select | In memory during review. Quick check keeps the previous draft for Undo until you edit again or close the popup. |
 | Editor attributes, text positions and nearby field labels | Skip recognized sensitive fields and draw underlines in the right place | Evaluated locally while checking an editor |
-| Website checking preference | Remember whether website checking is enabled | One boolean in Chrome's local extension storage until changed or the extension is removed |
+| Checking preference and default tone | Remember which checks and tone you want | Local extension storage until you change them or remove the extension |
+| Site hostname and optional tone | Match a site to your chosen tone. The popup can show the active hostname when website checks are enabled. | Gramatic saves only hostnames for which you set a specific tone, until you select **Use default** there or remove the extension. It saves no page paths or visit times. |
+| Words you explicitly add | Skip spelling suggestions for your chosen vocabulary | Up to 500 words in local extension storage until you remove them or uninstall Gramatic |
 
-Gramatic does not collect browsing history, sell data, track usage, create advertising profiles or train models. Its bundled code contains no network client or remote code. The developer cannot retrieve your drafts.
+Gramatic does not collect browsing history, sell data, track usage, create advertising profiles or train models. Its worker reads the dictionary and Harper WebAssembly from the installed extension package. It loads no remote code. Only if you select **Proofread** in the popup does it pass that draft to Chrome’s built-in on-device Proofreader. The button is hidden unless Chrome reports that feature is already available locally. Gramatic never requests a model download. The developer cannot retrieve your drafts.
 
 ## Where the checker runs
 
@@ -23,7 +25,8 @@ A website controls its own editor. It can read what you type, corrections shown 
 ## Your controls
 
 - Turn off **Check text on websites** in the popup to pause in-page checks. You can continue using Quick check.
-- Restrict site access in Chrome's extension settings or remove the extension to clear its stored preference.
+- Restrict site access in Chrome's extension settings or remove the extension to clear all its settings. Disabling checks preserves saved preferences.
+- Select **Use default** for a website to delete its saved tone. Click a word in **Personal dictionary** to remove it. Do not add secrets to the dictionary.
 - Choose **Copy** in Quick check to write the draft to the system clipboard. Gramatic never reads the clipboard. Clear clipboard history using your operating system's controls.
 - Close Quick check to discard its draft and undo state. Accepted changes remain in the website editor until you edit or undo them there.
 

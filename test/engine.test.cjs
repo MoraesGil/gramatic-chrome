@@ -111,3 +111,13 @@ test("technical articles, common nouns and irregular past tense", () => {
   assert.equal(apply("I did not knew that."), "I did not know that.");
   assert.equal(apply("I have knew this for a while."), "I have known this for a while.");
 });
+
+test('compound subjects and noun modifiers stay intact', () => {
+  for (const s of [
+    'We need two test cases.', 'The build and the deployment are ready.',
+    'Our API and the new endpoint are live.', 'Does the new endpoint return JSON?',
+    'The team has three test suites.', 'The list of changes is ready.',
+  ]) assert.deepEqual(check(s), [], s);
+  assert.equal(apply('The list of changes are ready.'), 'The list of changes is ready.');
+  assert.equal(apply('The new endpoint return an empty array.'), 'The new endpoint returns an empty array.');
+});

@@ -1,5 +1,14 @@
 # Releases
 
+## 0.3.0 beta
+
+- Choose Casual, Work (default) or Polished for developer requests and replies. Override the default on a specific site.
+- Check spelling with a local US English dictionary and save project vocabulary on your device.
+- Improve agreement, prepositions, time references and common Portuguese-to-English wording in developer messages.
+- Request a deeper grammar check with bundled Harper in the popup or with Alt + Shift + G in a website field.
+- Offer an additional on-device Proofread button when Chrome already has the local English API available.
+- Keep the existing website choice. No new Chrome permissions are required. See the [privacy policy](PRIVACY.md) for the local settings.
+
 ## 0.2.3 beta
 
 - Keep a pending suggestion when Chrome measures the same word again during hover.
